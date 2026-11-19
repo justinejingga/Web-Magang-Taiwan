@@ -1,0 +1,1443 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Portal Magang Taiwan</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  /* =========================================================
+     TAMPILAN
+     Layout: sidebar menu (kiri) + konten (kanan).
+     Di layar HP, sidebar pindah ke atas.
+     ========================================================= */
+  /* Tema terang saja (tidak mengikuti mode gelap perangkat) */
+  :root {
+    --bg: #f5f7fb; --panel: #ffffff; --ink: #1d2433; --muted: #64708a; --line: #e3e8f0;
+    --accent: #2563eb; --accent-hover: #1d4fd8; --accent-soft: #eaf1ff; --good: #15803d; --warn: #b45309; --bad: #dc2626;
+    --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-num: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 15px; line-height: 1.5; }
+
+  /* Layout utama */
+  .shell { display: grid; grid-template-columns: 248px 1fr; min-height: 100vh; }
+  .side { background: var(--panel); border-right: 1px solid var(--line); padding: 20px 14px; display: flex; flex-direction: column; gap: 18px; }
+  .brand { font-weight: 700; font-size: 17px; padding: 0 8px; display: flex; align-items: center; gap: 10px; }
+  .brand .logo { width: 30px; height: 30px; border-radius: 8px; background: var(--accent); color: #fff; display: grid; place-items: center; font-size: 14px; }
+  .brand small { display: block; font-weight: 400; font-size: 12px; color: var(--muted); }
+  .who { display: flex; gap: 10px; align-items: center; padding: 10px; border-radius: 10px; background: var(--bg); font-size: 13px; color: var(--muted); }
+  .avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; font-weight: 700; flex: none; }
+  .who strong { display: block; color: var(--ink); font-size: 14px; }
+  .menu { display: grid; gap: 2px; }
+  .menu button { font: inherit; font-size: 14px; text-align: left; background: transparent; color: var(--muted); border: 0; border-radius: 8px; padding: 9px 12px; cursor: pointer; }
+  .menu button:hover { background: var(--bg); color: var(--ink); }
+  .menu button[aria-current="page"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .side-foot { margin-top: auto; display: grid; gap: 6px; }
+  .side-foot button { font: inherit; font-size: 13px; background: transparent; color: var(--muted); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; cursor: pointer; text-align: left; }
+  .side-foot button:hover { color: var(--ink); border-color: var(--accent); }
+  .main { padding: 28px 28px 48px; min-width: 0; }
+  .main-inner { max-width: 1080px; display: grid; gap: 18px; }
+  @media (max-width: 820px) {
+    .shell { grid-template-columns: 1fr; }
+    .menu { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+    .main { padding: 20px 16px 40px; }
+  }
+
+  h1 { margin: 0; font-size: 24px; text-wrap: balance; }
+  .lead { margin: 2px 0 0; color: var(--muted); }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
+  .panel h2 { margin: 0 0 10px; font-size: 16px; }
+  .hint { color: var(--muted); font-size: 13px; margin: -4px 0 12px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .spacer { flex: 1; }
+
+  /* Form */
+  .grid-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; align-items: end; }
+  label.field { display: grid; gap: 4px; font-size: 13px; color: var(--muted); font-weight: 500; }
+  input, select { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; width: 100%; }
+  input[type="number"] { font-family: var(--font-num); text-align: right; font-variant-numeric: tabular-nums; }
+  input[type="file"] { padding: 5px; }
+  input:disabled, select:disabled { opacity: .6; }
+  input:focus-visible, select:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .btn { font: inherit; font-size: 14px; font-weight: 500; border-radius: 6px; padding: 8px 14px; cursor: pointer; border: 1px solid var(--line); background: var(--panel); color: var(--ink); white-space: nowrap; }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.soft { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+  .btn.good { color: var(--good); border-color: color-mix(in srgb, var(--good) 40%, transparent); }
+  .btn.danger { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, transparent); }
+  .btn.sm { padding: 4px 10px; font-size: 13px; }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .btn-del { border: 0; background: transparent; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; padding: 4px 6px; border-radius: 4px; }
+  .btn-del:hover { color: var(--bad); background: var(--accent-soft); }
+  .form-error { color: var(--bad); font-size: 13px; margin: 8px 0 0; }
+  .form-error:empty { display: none; }
+
+  /* Pesan */
+  .flash { padding: 10px 14px; border-radius: 8px; font-size: 14px; border: 1px solid; }
+  .flash.ok { background: color-mix(in srgb, var(--good) 10%, var(--panel)); border-color: color-mix(in srgb, var(--good) 35%, transparent); }
+  .flash.err { background: color-mix(in srgb, var(--bad) 10%, var(--panel)); border-color: color-mix(in srgb, var(--bad) 35%, transparent); }
+  .empty { color: var(--muted); font-size: 14px; padding: 6px 0; }
+
+  /* Tabel */
+  .table-scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); padding: 7px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  td { padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  td.num, th.num { text-align: right; font-family: var(--font-num); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .mono { font-family: var(--font-num); font-size: 13px; }
+  tfoot td { font-weight: 600; border-top: 2px solid var(--ink); border-bottom: 0; }
+  tfoot tr + tr td { border-top: 0; font-weight: 400; color: var(--muted); }
+  tr.selected td { background: var(--accent-soft); }
+
+  /* Kartu angka */
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .tile .label { font-size: 13px; color: var(--muted); }
+  .tile .value { font-family: var(--font-num); font-size: 21px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .tile .sub { font-size: 12px; color: var(--muted); }
+
+  /* Label status */
+  .pill { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; white-space: nowrap; background: var(--accent-soft); color: var(--accent); }
+  .pill.good { background: color-mix(in srgb, var(--good) 15%, transparent); color: var(--good); }
+  .pill.warn { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
+  .pill.bad { background: color-mix(in srgb, var(--bad) 15%, transparent); color: var(--bad); }
+  .pill.muted { background: var(--bg); color: var(--muted); }
+
+  /* Laporan laba rugi */
+  .pl { width: 100%; border-collapse: collapse; }
+  .pl td { border: 0; padding: 7px 0; }
+  .pl .indent td:first-child { padding-left: 16px; color: var(--muted); }
+  .pl .subtotal td { border-top: 1px solid var(--line); font-weight: 600; }
+  .pl .total td { border-top: 2px solid var(--ink); font-weight: 700; font-size: 16px; padding-top: 9px; }
+  .pl .formula { display: block; font-size: 12px; color: var(--muted); font-weight: 400; }
+  .neg { color: var(--bad); }
+  .pos { color: var(--good); }
+
+  .info-list { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; font-size: 14px; margin: 0; }
+  .info-list dt { color: var(--muted); }
+  .info-list dd { margin: 0; }
+  .cols-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: start; }
+  @media (max-width: 900px) { .cols-2 { grid-template-columns: 1fr; } }
+
+  /* Halaman login */
+  .auth { min-height: 100%; display: grid; place-items: center; padding: 24px 16px; }
+  .auth-box { width: 100%; max-width: 920px; display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 760px) { .auth-box { grid-template-columns: 1fr; } }
+  .tabs { display: flex; gap: 6px; background: var(--bg); padding: 4px; border-radius: 8px; border: 1px solid var(--line); margin-bottom: 14px; }
+  .tabs button { flex: 1; font: inherit; font-weight: 600; font-size: 14px; border: 0; border-radius: 6px; padding: 7px 10px; background: transparent; color: var(--muted); cursor: pointer; }
+  .tabs button[aria-pressed="true"] { background: var(--panel); color: var(--accent); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+  .stack { display: grid; gap: 12px; }
+  .note { font-size: 13px; color: var(--muted); border-left: 3px solid var(--line); padding: 2px 0 2px 12px; margin: 0; }
+
+  /* Interaksi: hover, kolom salah */
+  .btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+  .btn:active { transform: translateY(1px); }
+  tbody tr:hover td { background: #f8fafd; }
+  input[aria-invalid="true"], select[aria-invalid="true"] { border-color: var(--bad); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 15%, transparent); }
+  .panel { box-shadow: 0 1px 2px rgba(16, 24, 40, .04); }
+
+  /* Kartu tagihan berikutnya */
+  .next-bill { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; border-left: 4px solid var(--accent); }
+  .next-bill .big { font-family: var(--font-num); font-size: 24px; font-weight: 600; }
+
+  /* Pop-up (modal) */
+  .modal-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, .45); display: grid; place-items: center; padding: 16px; z-index: 50; overflow-y: auto; }
+  .modal { background: var(--panel); border-radius: 12px; width: 100%; max-width: 520px; box-shadow: 0 20px 50px rgba(15, 23, 42, .25); max-height: calc(100% - 32px); overflow-y: auto; }
+  .modal.wide { max-width: 860px; }
+  .modal-head { display: flex; align-items: center; gap: 10px; padding: 16px 20px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--panel); z-index: 1; }
+  .modal-head h2 { margin: 0; font-size: 17px; flex: 1; }
+  .modal-body { padding: 18px 20px; display: grid; gap: 14px; }
+  .modal-foot { display: flex; gap: 8px; justify-content: flex-end; padding: 14px 20px; border-top: 1px solid var(--line); background: var(--bg); border-radius: 0 0 12px 12px; flex-wrap: wrap; }
+  .x { border: 0; background: transparent; font-size: 22px; line-height: 1; cursor: pointer; color: var(--muted); padding: 4px 8px; border-radius: 6px; }
+  .x:hover { background: var(--bg); color: var(--ink); }
+  .summary-box { background: var(--bg); border-radius: 8px; padding: 12px 14px; }
+
+  /* Baris yang baru ditambah disorot sebentar */
+  tr.sorot td { animation: sorot 2.4s ease-out; }
+  @keyframes sorot { 0%, 40% { background: #fff4c2; } 100% { background: transparent; } }
+  .wajib { color: var(--bad); margin-left: 2px; }
+  .legend { font-size: 12px; color: var(--muted); margin: 0 0 10px; }
+
+  /* Langkah-langkah mahasiswa (stepper) */
+  .steps { display: flex; gap: 6px; flex-wrap: wrap; list-style: none; margin: 0; padding: 0; counter-reset: s; }
+  .steps li { flex: 1 1 150px; display: flex; gap: 8px; align-items: center; padding: 10px 12px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+  .steps li .n { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 12px; background: var(--bg); flex: none; }
+  .steps li.done { color: var(--ink); }
+  .steps li.done .n { background: color-mix(in srgb, var(--good) 15%, transparent); color: var(--good); }
+  .steps li.now { border-color: var(--accent); color: var(--ink); font-weight: 600; box-shadow: 0 0 0 3px var(--accent-soft); }
+  .steps li.now .n { background: var(--accent); color: #fff; }
+  .next-step { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; background: color-mix(in srgb, var(--good) 8%, var(--panel)); border-color: color-mix(in srgb, var(--good) 30%, transparent); }
+
+  /* Notifikasi melayang (toast) */
+  #toasts { position: fixed; top: 16px; right: 16px; display: grid; gap: 8px; z-index: 100; max-width: min(380px, calc(100% - 32px)); }
+  .toast { display: flex; gap: 10px; align-items: flex-start; background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--good); border-radius: 10px; padding: 12px 14px; box-shadow: 0 10px 30px rgba(15, 23, 42, .15); font-size: 14px; }
+  .toast.err { border-left-color: var(--bad); }
+  .toast .ic { font-weight: 700; color: var(--good); }
+  .toast.err .ic { color: var(--bad); }
+  .toast-text { flex: 1; }
+  .toast-btn { font: inherit; font-size: 13px; font-weight: 600; color: var(--accent); background: var(--accent-soft); border: 0; border-radius: 6px; padding: 3px 10px; cursor: pointer; white-space: nowrap; }
+  .toast-x { border: 0; background: transparent; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; padding: 0 2px; }
+  @media (prefers-reduced-motion: no-preference) {
+    .toast { animation: masuk .2s ease-out; }
+    .modal { animation: muncul .15s ease-out; }
+    @keyframes masuk { from { transform: translateY(-8px); opacity: .3; } }
+    @keyframes muncul { from { transform: scale(.97); opacity: .5; } }
+  }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toasts" aria-live="polite"></div>
+
+<!-- Library Supabase -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<!-- URL & key milikmu (file terpisah, supaya tidak tertimpa saat file ini diperbarui) -->
+<script src="config.js"></script>
+
+<script>
+/* =========================================================
+   BAGIAN 1 — KONEKSI & DATA (Supabase)
+   Bagian inilah yang menggantikan localStorage di prototipe.
+   Aturan penting (bayar lebih, periode tutup, hak akses) dijaga
+   oleh DATABASE. Pengecekan di sini hanya supaya pesan errornya
+   muncul lebih cepat dan lebih ramah.
+   ========================================================= */
+const KONFIG_OK = !!(window.SUPABASE_URL && window.SUPABASE_KEY && !window.SUPABASE_KEY.includes("TEMPEL"));
+const sb = KONFIG_OK ? supabase.createClient(window.SUPABASE_URL, window.SUPABASE_KEY) : null;
+
+const TAHAP = ["Pendaftaran", "Pelatihan HCTS", "Pengurusan dokumen", "Penempatan", "Bekerja", "Selesai"];
+const ROLE_LABEL = { mahasiswa: "Mahasiswa", admin: "Admin (HCTS)", owner: "Product owner" };
+
+// Salinan data dari database, dalam bentuk yang sama seperti di prototipe
+let data = null;
+
+const keBulan = (tgl) => (tgl ? tgl.slice(0, 7) : null); // "2026-09-01" → "2026-09"
+
+// Jalankan query Supabase; kalau error, lempar supaya ditangkap di atasnya
+async function ambil(query) {
+  const { data: hasil, error } = await query;
+  if (error) throw error;
+  return hasil;
+}
+
+// Ambil semua data yang boleh dilihat akun ini.
+// RLS di database otomatis menyaring: mahasiswa hanya dapat miliknya sendiri.
+async function muatData() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) { data = null; return; }
+
+  const profil = await ambil(sb.from("profiles").select("id, email, nama, role").eq("id", session.user.id).maybeSingle());
+  if (!profil) throw new Error("Profil akun ini tidak ditemukan. Kemungkinan akun dibuat sebelum schema.sql dijalankan; hapus akunnya di Supabase lalu daftar ulang.");
+  const staf = profil.role !== "mahasiswa";
+
+  const kosong = Promise.resolve([]); // mahasiswa tidak perlu (dan tidak boleh) mengambil data keuangan
+  const [mhsRows, skemaRows, kompRows, tagRows, bayRows, userRows, opsRows, tutupRows, kasRows, lrRows] = await Promise.all([
+    ambil(sb.from("mahasiswa").select("*").order("no_register", { ascending: false })),
+    ambil(sb.from("skema").select("*")),
+    ambil(sb.from("komponen_biaya").select("*").order("urutan").order("id")),
+    ambil(sb.from("tagihan").select("*").order("ke")),
+    ambil(sb.from("pembayaran").select("*").order("id", { ascending: false })),
+    staf ? ambil(sb.from("profiles").select("id, email, nama, role").order("nama")) : Promise.resolve([profil]),
+    staf ? ambil(sb.from("pengeluaran").select("*").order("tanggal")) : kosong,
+    staf ? ambil(sb.from("periode_tutup").select("*")) : kosong,
+    ambil(sb.from("kas").select("nama").order("nama")),
+    staf ? ambil(sb.from("laba_rugi_bulanan").select("*")) : kosong
+  ]);
+
+  const skema = {};
+  for (const s of skemaRows) skema[s.kode] = { nama: s.nama, cicilanNominal: s.cicilan_nominal, cicilanBulan: s.cicilan_bulan, komponen: [] };
+  for (const k of kompRows) if (skema[k.skema_kode]) skema[k.skema_kode].komponen.push({ nama: k.nama, anggaran: k.anggaran, waktu: k.waktu });
+
+  // Ubah nama kolom database (snake_case) ke bentuk yang dipakai tampilan (camelCase)
+  data = {
+    profil,
+    skema,
+    users: userRows,
+    mahasiswa: mhsRows.map((r) => ({
+      id: r.id, userId: r.user_id, noRegister: r.no_register, tanggalDaftar: r.tanggal_daftar,
+      nama: r.nama, hp: r.hp, kota: r.kota, sudahMahasiswa: r.sudah_mahasiswa, kampus: r.kampus,
+      tahap: r.tahap, mulaiKerja: keBulan(r.mulai_kerja),
+      snapshot: r.skema_kode ? {
+        skema: r.skema_kode, nama: skema[r.skema_kode] ? skema[r.skema_kode].nama : r.skema_kode,
+        komponen: r.rincian_biaya || [], cicilanNominal: r.cicilan_nominal, cicilanBulan: r.cicilan_bulan, hppTotal: r.hpp_total
+      } : null
+    })),
+    tagihan: tagRows.map((r) => ({ id: r.id, mahasiswaId: r.mahasiswa_id, ke: r.ke, jatuhTempo: keBulan(r.jatuh_tempo), nominal: r.nominal })),
+    pembayaran: bayRows.map((r) => ({
+      id: r.id, tagihanId: r.tagihan_id, mahasiswaId: r.mahasiswa_id, nominal: r.nominal,
+      tanggal: r.tanggal_transfer, bukti: r.bukti, status: r.status, catatan: r.catatan
+    })),
+    pengeluaran: opsRows.map((r) => ({ id: r.id, tanggal: r.tanggal, keterangan: r.keterangan, kas: r.kas, nominal: r.nominal, olehUserId: r.dibuat_oleh })),
+    // periode yang sudah ditutup, dengan kunci "YYYY-MM"
+    periode: Object.fromEntries(tutupRows.map((r) => [keBulan(r.periode), { tanggal: r.ditutup_pada.slice(0, 10), olehUserId: r.ditutup_oleh }])),
+    kasList: kasRows.map((r) => r.nama),
+    // hasil view laba_rugi_bulanan, dengan kunci "YYYY-MM"
+    labaRugi: Object.fromEntries(lrRows.map((r) => [keBulan(r.periode), {
+      pendapatan: r.pendapatan, hpp: r.hpp, labaKotor: r.laba_kotor, biaya: r.biaya_operasional, labaBersih: r.laba_bersih, final: r.final
+    }]))
+  };
+}
+
+// Terjemahkan pesan error dari Supabase ke bahasa yang mudah dipahami
+function pesanError(e) {
+  const m = (e && (e.message || String(e))) || "Terjadi kesalahan.";
+  if (/Invalid login credentials/i.test(m)) return "Email atau password salah.";
+  if (/already registered|already been registered|already exists/i.test(m)) return "Email ini sudah terdaftar. Silakan masuk.";
+  if (/Password should be at least/i.test(m)) return "Password minimal 6 karakter.";
+  if (/Email not confirmed/i.test(m)) return "Email belum dikonfirmasi. Untuk uji coba, matikan 'Confirm email' di pengaturan Authentication Supabase.";
+  if (/valid email|invalid format/i.test(m)) return "Format email belum benar.";
+  if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return "Tidak bisa terhubung ke Supabase. Periksa internet dan isi config.js.";
+  if (/Invalid API key|No API key|apikey/i.test(m)) return "Key Supabase salah. Periksa SUPABASE_KEY di config.js.";
+  if (/row-level security|permission denied/i.test(m)) return "Akun ini tidak punya izin untuk aksi tersebut.";
+  if (/rate limit/i.test(m)) return "Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi.";
+  if (/exceeded the maximum allowed size|Payload too large/i.test(m)) return "Ukuran file terlalu besar (maksimal 5 MB).";
+  if (/mime type|not supported/i.test(m)) return "Format file harus JPG, PNG, WEBP, atau PDF.";
+  if (/Bucket not found/i.test(m)) return "Tempat penyimpanan bukti belum dibuat. Jalankan 003_storage.sql di Supabase.";
+  if (/anggaran_check/.test(m)) return "Anggaran tidak boleh minus.";
+  if (/komponen_biaya_nama_check/.test(m)) return "Setiap komponen harus punya keterangan.";
+  if (/cicilan_nominal_check/.test(m)) return "Cicilan per bulan harus lebih dari 0.";
+  if (/cicilan_bulan_check/.test(m)) return "Jumlah bulan cicilan harus antara 1 dan 60.";
+  if (/pengeluaran_nominal_check/.test(m)) return "Nominal harus lebih dari 0.";
+  if (/pengeluaran_kas_fkey/.test(m)) return "Sumber kas tidak terdaftar.";
+  if (/periode_tutup_pkey|duplicate key/.test(m)) return "Periode ini sudah ditutup sebelumnya.";
+  return m;
+}
+
+/* =========================================================
+   BAGIAN 2 — LOGIKA (sama seperti prototipe)
+   ========================================================= */
+function hitungTotalHPP(komponen) {
+  let total = 0, diMuka = 0, kemudian = 0;
+  for (const k of komponen) {
+    total += k.anggaran;
+    if (k.waktu === "muka") diMuka += k.anggaran; else kemudian += k.anggaran;
+  }
+  return { total, diMuka, kemudian };
+}
+function skemaDari(m) {
+  if (m.sudahMahasiswa === true) return "ptlain";
+  if (m.sudahMahasiswa === false) return "hcts";
+  return null;
+}
+function tambahBulan(yyyymm, n) {
+  const [y, m] = yyyymm.split("-").map(Number);
+  const d = new Date(y, m - 1 + n, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+function ringkasTagihan(tagihan, pembayaranTagihan, bulanSekarang) {
+  const terbayar = pembayaranTagihan.filter((p) => p.status === "terverifikasi").reduce((a, p) => a + p.nominal, 0);
+  const menunggu = pembayaranTagihan.filter((p) => p.status === "menunggu").reduce((a, p) => a + p.nominal, 0);
+  const sisa = tagihan.nominal - terbayar;
+  const bisaDibayar = sisa - menunggu;
+  let status;
+  if (sisa <= 0) status = "Lunas";
+  else if (menunggu > 0) status = "Menunggu verifikasi";
+  else if (terbayar > 0) status = "Kurang bayar";
+  else if (tagihan.jatuhTempo < bulanSekarang) status = "Terlambat";
+  else status = "Belum bayar";
+  return { terbayar, menunggu, sisa, bisaDibayar, status };
+}
+function cekNominalBayar(nominal, bisaDibayar) {
+  if (!(nominal > 0)) return "Nominal harus lebih dari 0.";
+  if (nominal > bisaDibayar) return `Pembayaran lebih tidak diperbolehkan. Maksimal untuk tagihan ini ${rp(bisaDibayar)}.`;
+  return null;
+}
+
+/* =========================================================
+   BAGIAN 3 — FORMAT & BANTUAN
+   ========================================================= */
+const rp = (n) => (n < 0 ? "-" : "") + "Rp " + Math.abs(n).toLocaleString("id-ID");
+const angka = (n) => Number(n).toLocaleString("id-ID");
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const labelBulan = (ym) => new Date(ym + "-01T00:00:00").toLocaleDateString("id-ID", { month: "long", year: "numeric" });
+const labelTgl = (d) => new Date(d + "T00:00:00").toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
+function hariIni() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
+const bulanIni = () => hariIni().slice(0, 7);
+const W = '<span class="wajib" aria-hidden="true">*</span>';
+
+const pill = (teks, jenis = "") => `<span class="pill ${jenis}">${esc(teks)}</span>`;
+const PILL_TAGIHAN = { "Lunas": "good", "Menunggu verifikasi": "", "Kurang bayar": "warn", "Terlambat": "bad", "Belum bayar": "muted" };
+const PILL_BAYAR = { terverifikasi: "good", menunggu: "", ditolak: "bad" };
+
+const statusPeriode = (ym) => (data.periode[ym] ? "closed" : "open");
+const namaUser = (id) => { const u = data.users.find((x) => x.id === id); return u ? u.nama : "-"; };
+
+// Pemilih bulan dengan tombol ‹ dan › (berfungsi di semua browser, tidak seperti input type="month")
+function navPeriode(ym, aksi) {
+  return `<div class="row" role="group" aria-label="Pilih periode">
+    <button class="btn sm" type="button" data-aksi="${aksi}" data-geser="-1" aria-label="Bulan sebelumnya">‹</button>
+    <strong style="min-width:150px;text-align:center">${labelBulan(ym)}</strong>
+    <button class="btn sm" type="button" data-aksi="${aksi}" data-geser="1" aria-label="Bulan berikutnya">›</button>
+    ${ym !== bulanIni() ? `<button class="btn sm soft" type="button" data-aksi="${aksi}" data-geser="0">Bulan ini</button>` : ""}
+  </div>`;
+}
+
+// ---------- Bukti transfer di Supabase Storage ----------
+const BUCKET_BUKTI = "bukti-transfer";
+const TIPE_BUKTI = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
+const MAKS_BUKTI = 5 * 1024 * 1024; // 5 MB
+// Data lama hanya menyimpan nama file (tanpa "/"); data baru menyimpan lokasi file "folder/nama"
+const adaFileBukti = (bukti) => !!bukti && bukti.includes("/");
+const namaFileBukti = (bukti) => (bukti || "").split("/").pop();
+const bukaPdf = (bukti) => /\.pdf$/i.test(bukti || "");
+// Buat link sementara (10 menit) untuk membuka file di bucket privat
+async function linkBukti(bukti) {
+  if (!adaFileBukti(bukti)) return null;
+  const { data: hasil, error } = await sb.storage.from(BUCKET_BUKTI).createSignedUrl(bukti, 600);
+  if (error) throw error;
+  return hasil.signedUrl;
+}
+function tampilBukti(bukti, url) {
+  if (!adaFileBukti(bukti)) return `<p class="note">Pembayaran lama: hanya nama file yang tersimpan (${esc(bukti) || "-"}).</p>`;
+  if (!url) return `<p class="note">Bukti tidak bisa dibuka.</p>`;
+  if (bukaPdf(bukti)) return `<a class="btn soft" href="${esc(url)}" target="_blank" rel="noopener">Buka bukti (PDF) di tab baru</a>`;
+  return `<a href="${esc(url)}" target="_blank" rel="noopener" title="Buka ukuran penuh di tab baru">
+    <img src="${esc(url)}" alt="Bukti transfer" style="max-width:100%;max-height:360px;border-radius:8px;border:1px solid var(--line);display:block"></a>
+    <p class="note" style="margin-top:6px">Klik gambar untuk membuka ukuran penuh.</p>`;
+}
+
+const mahasiswaSaya = () => data.mahasiswa.find((m) => m.userId === data.profil.id);
+const tagihanMahasiswa = (mId) => data.tagihan.filter((t) => t.mahasiswaId === mId).sort((a, b) => a.ke - b.ke);
+const pembayaranTagihan = (tId) => data.pembayaran.filter((p) => p.tagihanId === tId);
+
+/* =========================================================
+   BAGIAN 4 — STATE TAMPILAN
+   ========================================================= */
+const state = {
+  memuat: true,         // sedang mengambil data pertama kali
+  halaman: null,
+  loginTab: "masuk",
+  modal: null,          // pop-up yang terbuka, contoh { jenis: "bayar", id: 12 }
+  sorot: null,          // id baris yang baru ditambah
+  filterVerif: "menunggu",
+  periodeOps: null,     // "YYYY-MM", diisi saat mulai
+  periodeLR: null,
+  proyeksi: { skema: "hcts", jumlah: 10, ops: 5000000 }
+};
+
+const MENU = {
+  mahasiswa: [["data-diri", "Data diri"], ["estimasi", "Estimasi biaya"], ["tagihan", "Tagihan & pembayaran"]],
+  admin: [["ringkasan", "Ringkasan"], ["mahasiswa", "Data mahasiswa"], ["verifikasi", "Verifikasi pembayaran"],
+          ["operasional", "Pengeluaran operasional"], ["hpp", "Komponen HPP"]],
+  owner: [["ringkasan", "Ringkasan"], ["laba-rugi", "Laba rugi"], ["proyeksi", "Proyeksi"], ["persetujuan", "Persetujuan biaya"],
+          ["mahasiswa", "Data mahasiswa"], ["verifikasi", "Verifikasi pembayaran"], ["operasional", "Pengeluaran operasional"],
+          ["hpp", "Komponen HPP"], ["pengguna", "Kelola pengguna"]]
+};
+
+/* =========================================================
+   BAGIAN 5 — HALAMAN
+   ========================================================= */
+function viewKonfig() {
+  return `<div class="auth"><section class="panel" style="max-width:520px">
+    <h1 style="font-size:22px">Satu langkah lagi</h1>
+    <p>Buka file <span class="mono">config.js</span> dan tempel <strong>publishable key</strong> Supabase-mu di baris <span class="mono">SUPABASE_KEY</span>, lalu simpan.</p>
+    <p class="note">Key ada di Supabase: Project Settings → API. Jangan pakai service_role / secret key.</p>
+  </section></div>`;
+}
+
+function viewMemuat() {
+  return `<div class="auth"><p class="empty">Menghubungkan ke database...</p></div>`;
+}
+
+function viewLogin() {
+  const masuk = state.loginTab === "masuk";
+  return `
+  <div class="auth"><div class="auth-box" style="max-width:440px;grid-template-columns:1fr">
+    <section class="panel">
+      <h1 style="font-size:22px">Portal Magang Taiwan</h1>
+      <p class="lead" style="margin-bottom:16px">Program magang hospitality: pelatihan HCTS, lalu penempatan kerja di Taiwan.</p>
+      <div class="tabs" role="group" aria-label="Masuk atau daftar">
+        <button type="button" data-aksi="tab-login" data-tab="masuk" aria-pressed="${masuk}">Masuk</button>
+        <button type="button" data-aksi="tab-login" data-tab="daftar" aria-pressed="${!masuk}">Daftar</button>
+      </div>
+      ${masuk ? `
+      <form data-form="masuk" class="stack" novalidate>
+        <label class="field"><span>Email${W}</span><input type="email" name="email" id="login-email" autocomplete="username"></label>
+        <label class="field"><span>Password${W}</span><input type="password" name="password" id="login-password" autocomplete="current-password"></label>
+        <button class="btn primary" type="submit">Masuk</button>
+        <p class="form-error" data-error></p>
+      </form>` : `
+      <form data-form="daftar" class="stack" novalidate>
+        <label class="field"><span>Nama lengkap${W}</span><input type="text" name="nama" id="daftar-nama" autocomplete="name"></label>
+        <label class="field"><span>Email${W}</span><input type="email" name="email" id="daftar-email" autocomplete="email"></label>
+        <label class="field"><span>Password (minimal 6 karakter)${W}</span><input type="password" name="password" id="daftar-password" autocomplete="new-password"></label>
+        <button class="btn primary" type="submit">Daftar</button>
+        <p class="form-error" data-error></p>
+        <p class="note">Setiap pendaftar otomatis terdaftar sebagai mahasiswa dan langsung mendapat nomor register.</p>
+      </form>`}
+    </section>
+  </div></div>`;
+}
+
+function viewLayout() {
+  const u = data.profil;
+  const menu = MENU[u.role];
+  if (!menu.some(([k]) => k === state.halaman)) state.halaman = menu[0][0];
+  const isi = HALAMAN[state.halaman]();
+  const judul = menu.find(([k]) => k === state.halaman)[1];
+  return `
+  <div class="shell">
+    <aside class="side">
+      <div class="brand"><span class="logo">PM</span><span>Portal Magang Taiwan<small>Terhubung ke Supabase</small></span></div>
+      <div class="who"><span class="avatar">${esc((u.nama || u.email).trim().charAt(0).toUpperCase())}</span>
+        <span><strong>${esc(u.nama)}</strong>${ROLE_LABEL[u.role]}</span></div>
+      <nav class="menu" aria-label="Menu">
+        ${menu.map(([k, l]) => `<button type="button" data-aksi="buka" data-halaman="${k}" ${k === state.halaman ? 'aria-current="page"' : ""}>${l}</button>`).join("")}
+      </nav>
+      <div class="side-foot">
+        <button type="button" data-aksi="muat-ulang">Muat ulang data</button>
+        <button type="button" data-aksi="keluar">Keluar</button>
+      </div>
+    </aside>
+    <main class="main"><div class="main-inner">
+      <div><h1>${judul}</h1></div>
+      ${isi}
+    </div></main>
+  </div>`;
+}
+
+/* ---------- Tabel tagihan (mahasiswa & admin) ---------- */
+function tabelTagihan(m, denganTombolBayar = false) {
+  const list = tagihanMahasiswa(m.id);
+  if (!list.length) return `<p class="empty">Tagihan dibuat setelah admin mengisi bulan mulai kerja.</p>`;
+  let total = 0, terbayar = 0, sisa = 0;
+  const baris = list.map((t) => {
+    const r = ringkasTagihan(t, pembayaranTagihan(t.id), bulanIni());
+    total += t.nominal; terbayar += r.terbayar; sisa += Math.max(r.sisa, 0);
+    const aksi = !denganTombolBayar ? "" : `<td>${r.bisaDibayar > 0
+      ? `<button class="btn sm primary" type="button" data-aksi="buka-modal" data-jenis="bayar" data-id="${t.id}">Bayar</button>`
+      : r.menunggu > 0 ? `<span style="font-size:12px;color:var(--muted)">Menunggu admin</span>` : ""}</td>`;
+    return `<tr><td class="mono">${t.ke}</td><td>${labelBulan(t.jatuhTempo)}</td><td class="num">${angka(t.nominal)}</td>
+      <td class="num">${angka(r.terbayar)}</td><td class="num">${r.menunggu ? angka(r.menunggu) : "-"}</td>
+      <td class="num">${angka(Math.max(r.sisa, 0))}</td><td>${pill(r.status, PILL_TAGIHAN[r.status])}</td>${aksi}</tr>`;
+  }).join("");
+  return `<div class="table-scroll"><table>
+    <thead><tr><th>Ke</th><th>Jatuh tempo</th><th class="num">Tagihan (Rp)</th><th class="num">Terbayar</th><th class="num">Menunggu</th><th class="num">Sisa</th><th>Status</th>${denganTombolBayar ? "<th></th>" : ""}</tr></thead>
+    <tbody>${baris}</tbody>
+    <tfoot><tr><td></td><td>Total</td><td class="num">${angka(total)}</td><td class="num">${angka(terbayar)}</td><td></td><td class="num">${angka(sisa)}</td><td></td>${denganTombolBayar ? "<td></td>" : ""}</tr></tfoot>
+  </table></div>`;
+}
+
+/* ---------- MAHASISWA: langkah-langkah ---------- */
+function langkahMahasiswa(m) {
+  const list = tagihanMahasiswa(m.id);
+  const langkah = [
+    ["Daftar akun", true],
+    ["Lengkapi data diri", !!skemaDari(m)],
+    ["Cek estimasi biaya", !!skemaDari(m)],
+    ["Pelatihan & penempatan", !!m.mulaiKerja],
+    ["Bayar cicilan", list.length > 0 && list.every((t) => ringkasTagihan(t, pembayaranTagihan(t.id), bulanIni()).sisa <= 0)]
+  ];
+  const sekarang = langkah.findIndex(([, selesai]) => !selesai);
+  return `<ol class="steps" aria-label="Langkah pendaftaran">${langkah.map(([nama, selesai], i) =>
+    `<li class="${selesai ? "done" : i === sekarang ? "now" : ""}" ${i === sekarang ? 'aria-current="step"' : ""}>
+      <span class="n">${selesai ? "✓" : i + 1}</span>${nama}</li>`).join("")}</ol>`;
+}
+
+const tanpaDataMahasiswa = () => `<section class="panel"><p class="empty">Data mahasiswa untuk akun ini tidak ditemukan. Hubungi admin.</p></section>`;
+
+/* ---------- MAHASISWA: Data diri ---------- */
+function viewDataDiri() {
+  const m = mahasiswaSaya();
+  if (!m) return tanpaDataMahasiswa();
+  const sk = skemaDari(m);
+  const terkunci = !!m.snapshot;
+  const pilihan = m.sudahMahasiswa === true ? "ya" : m.sudahMahasiswa === false ? "tidak" : "";
+  return `
+  ${langkahMahasiswa(m)}
+  ${sk && !terkunci ? `
+  <section class="panel next-step">
+    <div><strong>Data diri sudah lengkap.</strong><div style="font-size:13px;color:var(--muted)">Langkah berikutnya: cek rincian biaya untuk skema ${esc(data.skema[sk] ? data.skema[sk].nama : sk)}.</div></div>
+    <span class="spacer"></span>
+    <button class="btn primary" type="button" data-aksi="buka" data-halaman="estimasi">Lihat estimasi biaya</button>
+  </section>` : ""}
+  <section class="tiles">
+    <div class="tile"><div class="label">No. register</div><div class="value">${m.noRegister}</div><div class="sub">Terdaftar ${labelTgl(m.tanggalDaftar)}</div></div>
+    <div class="tile"><div class="label">Tahap saat ini</div><div class="value" style="font-family:var(--font-body);font-size:18px">${m.tahap}</div><div class="sub">Diperbarui oleh admin</div></div>
+    <div class="tile"><div class="label">Skema</div><div class="value" style="font-family:var(--font-body);font-size:18px">${sk && data.skema[sk] ? esc(data.skema[sk].nama) : "Belum ditentukan"}</div><div class="sub">Dari status kemahasiswaan</div></div>
+  </section>
+  <section class="panel">
+    <h2>Lengkapi data diri</h2>
+    <p class="hint">Status kemahasiswaan menentukan skema dan rincian biaya. Yang belum berstatus mahasiswa akan didaftarkan ke perguruan tinggi mitra.</p>
+    <p class="legend"><span class="wajib">*</span> wajib diisi</p>
+    <form data-form="data-diri" novalidate>
+      <div class="grid-form">
+        <label class="field"><span>Nama lengkap${W}</span><input type="text" name="nama" id="dd-nama" value="${esc(m.nama)}"></label>
+        <label class="field">No. HP / WhatsApp <input type="tel" name="hp" id="dd-hp" value="${esc(m.hp)}"></label>
+        <label class="field">Kota asal <input type="text" name="kota" id="dd-kota" value="${esc(m.kota)}"></label>
+        <label class="field"><span>Status kemahasiswaan${W}</span>
+          <select name="status" id="dd-status" data-ubah="status-mhs" ${terkunci ? "disabled" : ""}>
+            <option value="" ${pilihan === "" ? "selected" : ""}>Pilih status</option>
+            <option value="ya" ${pilihan === "ya" ? "selected" : ""}>Sudah terdaftar sebagai mahasiswa</option>
+            <option value="tidak" ${pilihan === "tidak" ? "selected" : ""}>Belum mahasiswa</option>
+          </select>
+        </label>
+        <label class="field">Nama kampus (wajib jika sudah mahasiswa) <input type="text" name="kampus" id="dd-kampus" value="${esc(m.kampus)}" ${terkunci || pilihan !== "ya" ? "disabled" : ""} placeholder="${pilihan === "ya" ? "" : "Pilih status dulu"}"></label>
+      </div>
+      ${terkunci ? `<p class="note" style="margin-top:12px">Status kemahasiswaan tidak bisa diubah karena tagihan sudah dibuat.</p>` : ""}
+      <div class="row" style="margin-top:14px"><button class="btn primary" type="submit">Simpan data diri</button></div>
+      <p class="form-error" data-error></p>
+    </form>
+  </section>`;
+}
+
+/* ---------- MAHASISWA: Estimasi biaya ---------- */
+function viewEstimasi() {
+  const m = mahasiswaSaya();
+  if (!m) return tanpaDataMahasiswa();
+  const sk = skemaDari(m);
+  if (!sk || !data.skema[sk]) return `${langkahMahasiswa(m)}<section class="panel"><p class="empty">Lengkapi status kemahasiswaan di menu Data diri untuk melihat estimasi biaya.</p>
+    <button class="btn soft" type="button" data-aksi="buka" data-halaman="data-diri">Buka Data diri</button></section>`;
+  const s = m.snapshot || data.skema[sk];
+  const t = hitungTotalHPP(s.komponen);
+  const total = s.cicilanNominal * s.cicilanBulan;
+  return `
+  ${langkahMahasiswa(m)}
+  <section class="panel">
+    <h2>Rincian biaya, skema ${esc(s.nama)}</h2>
+    <p class="hint">${m.snapshot ? "Angka ini sudah dikunci saat tagihan dibuat." : "Estimasi. Angka bisa berubah sampai tagihan dibuat."}</p>
+    <div class="table-scroll"><table>
+      <thead><tr><th>No</th><th>Keterangan</th><th class="num">Anggaran (Rp)</th><th>Waktu bayar</th></tr></thead>
+      <tbody>${s.komponen.map((k, i) => `<tr><td class="mono">${i + 1}</td><td>${esc(k.nama)}</td><td class="num">${angka(k.anggaran)}</td><td>${k.waktu === "muka" ? "Di muka" : "Kemudian"}</td></tr>`).join("")}</tbody>
+      <tfoot><tr><td></td><td>Total</td><td class="num">${angka(t.total)}</td><td></td></tr>
+        <tr><td></td><td>Dibayar di muka</td><td class="num">${angka(t.diMuka)}</td><td></td></tr>
+        <tr><td></td><td>Dibayar kemudian</td><td class="num">${angka(t.kemudian)}</td><td></td></tr></tfoot>
+    </table></div>
+  </section>
+  <section class="panel">
+    <h2>Rencana cicilan</h2>
+    <dl class="info-list">
+      <dt>Cicilan</dt><dd class="mono">${s.cicilanBulan} × ${rp(s.cicilanNominal)} = ${rp(total)}</dd>
+      <dt>Mulai bayar</dt><dd>${m.mulaiKerja ? `${labelBulan(tambahBulan(m.mulaiKerja, 1))} sampai ${labelBulan(tambahBulan(m.mulaiKerja, s.cicilanBulan))}` : "Sebulan setelah mulai bekerja di Taiwan"}</dd>
+    </dl>
+    <p class="note" style="margin-top:12px">${m.mulaiKerja ? "Jadwal cicilan sudah dibuat. Buka menu Tagihan & pembayaran untuk membayar." : "Langkah berikutnya: ikuti pelatihan HCTS. Admin akan mengisi bulan mulai kerja, lalu tagihan muncul otomatis di menu Tagihan & pembayaran."}</p>
+  </section>`;
+}
+
+/* ---------- MAHASISWA: Tagihan & pembayaran ---------- */
+function viewTagihan() {
+  const m = mahasiswaSaya();
+  if (!m) return tanpaDataMahasiswa();
+  const list = tagihanMahasiswa(m.id);
+  const bisaBayar = list.map((t) => ({ t, r: ringkasTagihan(t, pembayaranTagihan(t.id), bulanIni()) })).filter((x) => x.r.bisaDibayar > 0);
+  const berikut = bisaBayar[0];
+  const riwayat = data.pembayaran.filter((p) => p.mahasiswaId === m.id).sort((a, b) => b.id - a.id);
+  return `
+  ${langkahMahasiswa(m)}
+  ${berikut ? `
+  <section class="panel next-bill">
+    <div><div style="font-size:13px;color:var(--muted)">Tagihan berikutnya: cicilan ke-${berikut.t.ke} (${labelBulan(berikut.t.jatuhTempo)})</div>
+      <div class="big">${rp(berikut.r.bisaDibayar)}</div>
+      <div>${pill(berikut.r.status, PILL_TAGIHAN[berikut.r.status])}</div></div>
+    <span class="spacer"></span>
+    <button class="btn primary" type="button" data-aksi="buka-modal" data-jenis="bayar" data-id="${berikut.t.id}">Bayar sekarang</button>
+  </section>` : ""}
+  <section class="panel"><h2>Tagihan cicilan</h2>
+    <p class="hint">Status tiap cicilan: <strong>Lunas</strong>, <strong>Kurang bayar</strong> (masih ada sisa), <strong>Menunggu verifikasi</strong> (sedang dicek admin), atau <strong>Belum bayar</strong>. Setiap cicilan dihitung sendiri.</p>
+    ${tabelTagihan(m, true)}
+  </section>
+  ${list.length ? `
+  <section class="panel"><h2>Riwayat pembayaran</h2>
+    ${riwayat.length ? `<div class="table-scroll"><table>
+      <thead><tr><th>Tanggal</th><th>Tagihan</th><th class="num">Nominal (Rp)</th><th>Bukti</th><th>Status</th><th></th></tr></thead>
+      <tbody>${riwayat.map((p) => { const t = data.tagihan.find((x) => x.id === p.tagihanId);
+        return `<tr class="${state.sorot === p.id ? "sorot" : ""}"><td>${labelTgl(p.tanggal)}</td><td>Cicilan ke-${t ? t.ke : "?"}</td><td class="num">${angka(p.nominal)}</td>
+        <td>${adaFileBukti(p.bukti) ? `<button class="btn sm" type="button" data-aksi="lihat-bukti" data-id="${p.id}">Lihat</button>` : `<span class="mono" style="font-size:12px">${esc(p.bukti)}</span>`}</td>
+        <td>${pill(p.status, PILL_BAYAR[p.status])}${p.catatan ? `<div style="font-size:12px;color:var(--muted)">${esc(p.catatan)}</div>` : ""}</td>
+        <td>${p.status === "menunggu" ? `<button class="btn sm danger" type="button" data-aksi="batalkan-bayar" data-id="${p.id}">Batalkan</button>` : ""}</td></tr>`; }).join("")}</tbody>
+    </table></div>` : `<p class="empty">Belum ada pembayaran.</p>`}
+  </section>` : ""}`;
+}
+
+/* ---------- ADMIN & OWNER: Data mahasiswa ---------- */
+function viewMahasiswa() {
+  const list = data.mahasiswa;
+  return `
+  <section class="panel"><h2>Daftar mahasiswa</h2>
+    <p class="hint">Klik Kelola untuk mengubah tahap atau mengisi bulan mulai kerja (membuat tagihan).</p>
+    ${list.length ? `<div class="table-scroll"><table>
+      <thead><tr><th>No. register</th><th>Nama</th><th>Skema</th><th>Tahap</th><th>Mulai kerja</th><th class="num">Sisa tagihan (Rp)</th><th></th></tr></thead>
+      <tbody>${list.map((m) => {
+        const sk = skemaDari(m);
+        const sisa = tagihanMahasiswa(m.id).reduce((a, t) => a + Math.max(ringkasTagihan(t, pembayaranTagihan(t.id), bulanIni()).sisa, 0), 0);
+        return `<tr><td class="mono">${m.noRegister}</td><td>${esc(m.nama)}</td>
+          <td>${sk && data.skema[sk] ? esc(data.skema[sk].nama) : pill("Data belum lengkap", "warn")}</td><td>${m.tahap}</td>
+          <td>${m.mulaiKerja ? labelBulan(m.mulaiKerja) : "-"}</td><td class="num">${m.snapshot ? angka(sisa) : "-"}</td>
+          <td><button class="btn sm primary" type="button" data-aksi="buka-modal" data-jenis="kelola" data-id="${m.id}">Kelola</button></td></tr>`;
+      }).join("")}</tbody>
+    </table></div>` : `<p class="empty">Belum ada mahasiswa terdaftar.</p>`}
+  </section>`;
+}
+
+/* ---------- ADMIN & OWNER: Verifikasi pembayaran ---------- */
+function viewVerifikasi() {
+  const semua = state.filterVerif === "semua";
+  const list = data.pembayaran.filter((p) => semua || p.status === "menunggu").sort((a, b) => b.tanggal.localeCompare(a.tanggal));
+  return `
+  <section class="panel">
+    <div class="tabs" role="group" aria-label="Filter" style="max-width:340px">
+      <button type="button" data-aksi="filter-verif" data-filter="menunggu" aria-pressed="${!semua}">Menunggu verifikasi</button>
+      <button type="button" data-aksi="filter-verif" data-filter="semua" aria-pressed="${semua}">Semua</button>
+    </div>
+    <p class="hint" style="margin-top:0">Klik Periksa, cocokkan dengan mutasi rekening, lalu konfirmasi atau tolak.</p>
+    ${list.length ? `<div class="table-scroll"><table>
+      <thead><tr><th>Tanggal transfer</th><th>No. register</th><th>Nama</th><th>Tagihan</th><th class="num">Nominal (Rp)</th><th>Status</th><th></th></tr></thead>
+      <tbody>${list.map((p) => {
+        const m = data.mahasiswa.find((x) => x.id === p.mahasiswaId); const t = data.tagihan.find((x) => x.id === p.tagihanId);
+        return `<tr><td>${labelTgl(p.tanggal)}</td><td class="mono">${m ? m.noRegister : "-"}</td><td>${esc(m ? m.nama : "-")}</td><td>${t ? `Ke-${t.ke} (${labelBulan(t.jatuhTempo)})` : "-"}</td>
+          <td class="num">${angka(p.nominal)}</td><td>${pill(p.status, PILL_BAYAR[p.status])}</td>
+          <td>${p.status === "menunggu" ? `<button class="btn sm primary" type="button" data-aksi="periksa" data-id="${p.id}">Periksa</button>` : ""}</td></tr>`;
+      }).join("")}</tbody></table></div>` : `<p class="empty">Tidak ada pembayaran yang menunggu verifikasi.</p>`}
+  </section>`;
+}
+
+/* ---------- ADMIN & OWNER: Ringkasan ---------- */
+function viewRingkasan() {
+  const bi = bulanIni();
+  const menunggu = data.pembayaran.filter((p) => p.status === "menunggu").length;
+  let tunggakan = 0;
+  for (const t of data.tagihan) if (t.jatuhTempo <= bi) tunggakan += Math.max(ringkasTagihan(t, pembayaranTagihan(t.id), bi).sisa, 0);
+  const opsBulanIni = data.pengeluaran.filter((x) => x.tanggal.startsWith(bi)).reduce((a, x) => a + x.nominal, 0);
+  const perTahap = TAHAP.map((t) => [t, data.mahasiswa.filter((m) => m.tahap === t).length]);
+  return `
+  <section class="tiles">
+    <div class="tile"><div class="label">Mahasiswa terdaftar</div><div class="value">${data.mahasiswa.length}</div></div>
+    <div class="tile"><div class="label">Menunggu verifikasi</div><div class="value">${menunggu}</div>
+      <div class="sub"><button class="btn sm soft" type="button" data-aksi="buka" data-halaman="verifikasi" style="margin-top:4px">Lihat</button></div></div>
+    <div class="tile"><div class="label">Tunggakan sampai bulan ini</div><div class="value">${rp(tunggakan)}</div><div class="sub">Sisa tagihan yang sudah jatuh tempo</div></div>
+    <div class="tile"><div class="label">Pengeluaran ${labelBulan(bi)}</div><div class="value">${rp(opsBulanIni)}</div><div class="sub">Periode ${statusPeriode(bi) === "closed" ? "sudah ditutup" : "masih terbuka"}</div></div>
+  </section>
+  <section class="panel"><h2>Mahasiswa per tahap</h2>
+    <div class="table-scroll"><table><thead><tr><th>Tahap</th><th class="num">Jumlah</th></tr></thead>
+      <tbody>${perTahap.map(([t, n]) => `<tr><td>${t}</td><td class="num">${n}</td></tr>`).join("")}</tbody></table></div>
+  </section>`;
+}
+
+/* ---------- ADMIN & OWNER: Pengeluaran operasional ---------- */
+function viewOperasional() {
+  const per = state.periodeOps;
+  const tertutup = statusPeriode(per) === "closed";
+  const info = data.periode[per];
+  const list = data.pengeluaran.filter((x) => x.tanggal.startsWith(per));
+  const total = list.reduce((a, x) => a + x.nominal, 0);
+  const [th, bl] = per.split("-").map(Number);
+  const akhirBulan = `${per}-${String(new Date(th, bl, 0).getDate()).padStart(2, "0")}`; // tanggal terakhir bulan itu
+  const tglAwal = hariIni().startsWith(per) ? hariIni() : per + "-01";
+  return `
+  <section class="panel">
+    <div class="row">
+      ${navPeriode(per, "geser-ops")}
+      <span class="spacer"></span>
+      ${tertutup ? pill(`Ditutup ${labelTgl(info.tanggal)} oleh ${namaUser(info.olehUserId)}`, "good") : pill("Terbuka, masih bisa ditambah", "warn")}
+    </div>
+  </section>
+  ${tertutup ? "" : `
+  <section class="panel"><h2>Catat pengeluaran</h2>
+    <p class="hint">Setelah product owner menyetujui dan menutup periode ini, data tidak bisa diubah lagi.</p>
+    <p class="legend"><span class="wajib">*</span> wajib diisi</p>
+    <form data-form="pengeluaran" novalidate>
+      <div class="grid-form">
+        <label class="field"><span>Tanggal${W}</span><input type="date" name="tanggal" id="ops-tanggal" min="${per}-01" max="${akhirBulan}" value="${tglAwal}"></label>
+        <label class="field"><span>Keterangan${W}</span><input type="text" name="keterangan" id="ops-keterangan" placeholder="contoh: Listrik"></label>
+        <label class="field"><span>Sumber kas${W}</span><select name="kas" id="ops-kas">${data.kasList.map((k) => `<option>${esc(k)}</option>`).join("")}</select></label>
+        <label class="field"><span>Nominal (Rp)${W}</span><input type="number" name="nominal" id="ops-nominal" min="1" step="1000"></label>
+      </div>
+      <div class="row" style="margin-top:14px"><button class="btn primary" type="submit">+ Catat</button></div>
+      <p class="form-error" data-error></p>
+    </form>
+  </section>`}
+  <section class="panel"><h2>Pengeluaran ${labelBulan(per)}</h2>
+    ${list.length ? `<div class="table-scroll"><table>
+      <thead><tr><th>Tanggal</th><th>Keterangan</th><th>Kas</th><th>Dicatat oleh</th><th class="num">Nominal (Rp)</th>${tertutup ? "" : "<th></th>"}</tr></thead>
+      <tbody>${list.map((x) => `<tr class="${state.sorot === x.id ? "sorot" : ""}"><td>${labelTgl(x.tanggal)}</td><td>${esc(x.keterangan)}</td>
+        <td>${pill(x.kas, x.kas === data.kasList[0] ? "" : "good")}</td><td style="font-size:13px;color:var(--muted)">${esc(namaUser(x.olehUserId))}</td>
+        <td class="num">${angka(x.nominal)}</td>${tertutup ? "" : `<td><button class="btn-del" type="button" data-aksi="hapus-pengeluaran" data-id="${x.id}" aria-label="Hapus ${esc(x.keterangan)}">&times;</button></td>`}</tr>`).join("")}</tbody>
+      <tfoot><tr><td colspan="4">Total</td><td class="num">${angka(total)}</td>${tertutup ? "" : "<td></td>"}</tr>
+        ${data.kasList.map((k) => `<tr><td colspan="4">${esc(k)}</td><td class="num">${angka(list.filter((x) => x.kas === k).reduce((a, x) => a + x.nominal, 0))}</td>${tertutup ? "" : "<td></td>"}</tr>`).join("")}</tfoot>
+    </table></div>` : `<p class="empty">Belum ada pengeluaran di periode ini.</p>`}
+  </section>`;
+}
+
+/* ---------- ADMIN & OWNER: Komponen HPP ---------- */
+function barisHPP(k = { nama: "", anggaran: 0, waktu: "muka" }) {
+  return `<tr><td><input type="text" name="nama" value="${esc(k.nama)}" aria-label="Keterangan" placeholder="Nama komponen"></td>
+    <td><input type="number" name="anggaran" value="${k.anggaran}" min="0" step="100000" aria-label="Anggaran"></td>
+    <td><select name="waktu" aria-label="Waktu bayar"><option value="muka" ${k.waktu === "muka" ? "selected" : ""}>Di muka</option><option value="kemudian" ${k.waktu === "kemudian" ? "selected" : ""}>Kemudian</option></select></td>
+    <td><button class="btn-del" type="button" data-aksi="hapus-baris-hpp" aria-label="Hapus baris">&times;</button></td></tr>`;
+}
+function viewHPP() {
+  const formSkema = (kode) => {
+    const s = data.skema[kode];
+    if (!s) return "";
+    const t = hitungTotalHPP(s.komponen);
+    return `
+    <section class="panel"><h2>Skema ${esc(s.nama)}</h2>
+      <form data-form="hpp" data-skema="${kode}" novalidate>
+        <div class="table-scroll"><table>
+          <thead><tr><th>Keterangan</th><th class="num" style="width:160px">Anggaran (Rp)</th><th style="width:140px">Waktu bayar</th><th style="width:36px"></th></tr></thead>
+          <tbody data-baris>${s.komponen.map((k) => barisHPP(k)).join("")}</tbody>
+          <tfoot><tr><td>Total tersimpan</td><td class="num">${angka(t.total)}</td><td colspan="2"></td></tr></tfoot>
+        </table></div>
+        <div class="grid-form" style="margin-top:14px">
+          <label class="field">Cicilan per bulan (Rp) <input type="number" name="cicilanNominal" id="hpp-${kode}-nominal" min="1" step="100000" value="${s.cicilanNominal}"></label>
+          <label class="field">Jumlah bulan cicilan <input type="number" name="cicilanBulan" id="hpp-${kode}-bulan" min="1" max="60" step="1" value="${s.cicilanBulan}"></label>
+        </div>
+        <div class="row" style="margin-top:14px">
+          <button class="btn soft" type="button" data-aksi="tambah-baris-hpp">+ Tambah komponen</button>
+          <button class="btn primary" type="submit">Simpan skema ${esc(s.nama)}</button>
+        </div>
+        <p class="form-error" data-error></p>
+      </form>
+    </section>`;
+  };
+  return `<p class="note">Perubahan di sini hanya berlaku untuk tagihan yang dibuat setelahnya. Tagihan yang sudah ada tetap memakai angka saat dibuat.</p>
+    ${Object.keys(data.skema).sort().map(formSkema).join("")}`;
+}
+
+/* ---------- OWNER: Laba rugi ---------- */
+function viewLabaRugi() {
+  const per = state.periodeLR;
+  // Angka utama diambil dari view laba_rugi_bulanan di database
+  const lr = data.labaRugi[per] || { pendapatan: 0, hpp: 0, labaKotor: 0, biaya: 0, labaBersih: 0, final: false };
+  const final = statusPeriode(per) === "closed";
+  const bayar = data.pembayaran.filter((p) => p.status === "terverifikasi" && p.tanggal.startsWith(per));
+  const biayaList = data.pengeluaran.filter((x) => x.tanggal.startsWith(per));
+  const baris = (label, rumus, nilai, kelas = "") => `<tr class="${kelas}"><td>${label}<span class="formula">${rumus}</span></td><td class="num ${nilai < 0 ? "neg" : ""}">${rp(nilai)}</td></tr>`;
+  const bulanAda = Object.keys(data.labaRugi).sort().reverse();
+  return `
+  <section class="panel">
+    <div class="row">
+      ${navPeriode(per, "geser-lr")}
+      <span class="spacer"></span>
+      ${final ? pill("Final: biaya sudah disetujui", "good") : pill("Sementara: biaya belum disetujui", "warn")}
+    </div>
+  </section>
+  <div class="cols-2">
+    <section class="panel"><h2>Laba rugi ${labelBulan(per)}</h2>
+      <table class="pl"><tbody>
+        ${baris("1. Pendapatan", `${bayar.length} cicilan terverifikasi`, lr.pendapatan)}
+        ${baris("2. HPP", "porsi HPP dari setiap cicilan yang masuk", -lr.hpp, "indent")}
+        ${baris("Laba kotor", "Pendapatan &minus; HPP", lr.labaKotor, "subtotal")}
+        ${baris("3. Biaya operasional", `${biayaList.length} pengeluaran`, -lr.biaya, "indent")}
+        ${baris("Laba bersih", "Laba kotor &minus; Biaya operasional", lr.labaBersih, "total")}
+      </tbody></table>
+      <p class="note" style="margin-top:12px">Basis kas: pendapatan dihitung dari cicilan terverifikasi berdasarkan tanggal transfer. Porsi HPP per cicilan = cicilan × total HPP ÷ total cicilan mahasiswa itu.</p>
+    </section>
+    <section class="panel"><h2>Rincian</h2>
+      <h3 style="font-size:13px;color:var(--muted);margin:0 0 6px">Cicilan masuk</h3>
+      ${bayar.length ? `<table><tbody>${bayar.map((p) => { const m = data.mahasiswa.find((x) => x.id === p.mahasiswaId);
+        return `<tr><td>${labelTgl(p.tanggal)}</td><td>${esc(m ? m.nama : "-")}</td><td class="num">${angka(p.nominal)}</td></tr>`; }).join("")}</tbody></table>` : `<p class="empty">Tidak ada.</p>`}
+      <h3 style="font-size:13px;color:var(--muted);margin:14px 0 6px">Biaya per kas</h3>
+      <table><tbody>${data.kasList.map((k) => `<tr><td>${esc(k)}</td><td class="num">${angka(biayaList.filter((x) => x.kas === k).reduce((a, x) => a + x.nominal, 0))}</td></tr>`).join("")}</tbody></table>
+    </section>
+  </div>
+  <section class="panel"><h2>Per bulan</h2>
+    ${bulanAda.length ? `<div class="table-scroll"><table>
+      <thead><tr><th>Periode</th><th class="num">Pendapatan</th><th class="num">HPP</th><th class="num">Biaya operasional</th><th class="num">Laba bersih</th><th>Status</th></tr></thead>
+      <tbody>${bulanAda.map((b) => { const x = data.labaRugi[b];
+        return `<tr><td><button class="btn sm" type="button" data-aksi="pilih-periode-lr" data-periode="${b}">${labelBulan(b)}</button></td>
+          <td class="num">${angka(x.pendapatan)}</td><td class="num">${angka(x.hpp)}</td><td class="num">${angka(x.biaya)}</td>
+          <td class="num ${x.labaBersih < 0 ? "neg" : "pos"}">${angka(x.labaBersih)}</td><td>${x.final ? pill("Final", "good") : pill("Sementara", "warn")}</td></tr>`; }).join("")}</tbody>
+    </table></div>` : `<p class="empty">Belum ada pembayaran terverifikasi atau pengeluaran.</p>`}
+  </section>`;
+}
+
+/* ---------- OWNER: Proyeksi ---------- */
+function hitungProyeksi({ hppTotal, cicilanNominal, cicilanBulan, jumlahMahasiswa, biayaOpsPerBulan }) {
+  const totalCicilan = cicilanNominal * cicilanBulan;
+  const labaPerMahasiswa = totalCicilan - hppTotal;
+  const pendapatan = jumlahMahasiswa * totalCicilan;
+  const hpp = jumlahMahasiswa * hppTotal;
+  const labaKotor = pendapatan - hpp;
+  const biaya = biayaOpsPerBulan * cicilanBulan;
+  const titikImpas = labaPerMahasiswa > 0 ? Math.ceil(biaya / labaPerMahasiswa) : null;
+  return { totalCicilan, labaPerMahasiswa, pendapatan, hpp, labaKotor, biaya, labaBersih: labaKotor - biaya, titikImpas };
+}
+function viewProyeksi() {
+  const p = state.proyeksi;
+  const s = data.skema[p.skema];
+  if (!s) return `<section class="panel"><p class="empty">Skema belum tersedia.</p></section>`;
+  const hpp = hitungTotalHPP(s.komponen).total;
+  const r = hitungProyeksi({ hppTotal: hpp, cicilanNominal: s.cicilanNominal, cicilanBulan: s.cicilanBulan, jumlahMahasiswa: p.jumlah, biayaOpsPerBulan: p.ops });
+  const baris = (label, rumus, nilai, kelas = "") => `<tr class="${kelas}"><td>${label}<span class="formula">${rumus}</span></td><td class="num ${nilai < 0 ? "neg" : ""}">${rp(nilai)}</td></tr>`;
+  return `
+  <section class="panel">
+    <p class="hint" style="margin-top:0">Simulasi sebelum mahasiswa berangkat. Angka HPP dan cicilan diambil dari menu Komponen HPP.</p>
+    <div class="grid-form">
+      <label class="field">Skema <select id="pr-skema" data-ubah="proyeksi-skema">
+        ${Object.entries(data.skema).map(([k, v]) => `<option value="${k}" ${p.skema === k ? "selected" : ""}>${esc(v.nama)}</option>`).join("")}</select></label>
+      <label class="field">Jumlah mahasiswa <input type="number" id="pr-jumlah" data-ubah="proyeksi-jumlah" min="0" step="1" value="${p.jumlah}"></label>
+      <label class="field">Biaya operasional per bulan (Rp) <input type="number" id="pr-ops" data-ubah="proyeksi-ops" min="0" step="100000" value="${p.ops}"></label>
+    </div>
+  </section>
+  <section class="tiles">
+    <div class="tile"><div class="label">HPP per mahasiswa</div><div class="value">${rp(hpp)}</div></div>
+    <div class="tile"><div class="label">Total cicilan per mahasiswa</div><div class="value">${rp(r.totalCicilan)}</div></div>
+    <div class="tile"><div class="label">Laba per mahasiswa</div><div class="value">${rp(r.labaPerMahasiswa)}</div></div>
+    <div class="tile"><div class="label">Titik impas</div><div class="value">${r.titikImpas === null ? "-" : r.titikImpas + " mhs"}</div><div class="sub">minimal agar tidak rugi</div></div>
+  </section>
+  <section class="panel"><h2>Proyeksi ${p.jumlah} mahasiswa, ${s.cicilanBulan} bulan</h2>
+    <table class="pl"><tbody>
+      ${baris("1. Pendapatan", `${p.jumlah} × ${rp(r.totalCicilan)}`, r.pendapatan)}
+      ${baris("2. HPP", `${p.jumlah} × ${rp(hpp)}`, -r.hpp, "indent")}
+      ${baris("Laba kotor", "Pendapatan &minus; HPP", r.labaKotor, "subtotal")}
+      ${baris("3. Biaya operasional", `${rp(p.ops)} × ${s.cicilanBulan} bulan`, -r.biaya, "indent")}
+      ${baris("Laba bersih", "Laba kotor &minus; Biaya operasional", r.labaBersih, "total")}
+    </tbody></table>
+  </section>`;
+}
+
+/* ---------- OWNER: Persetujuan biaya ---------- */
+function viewPersetujuan() {
+  const periodeAda = [...new Set([...data.pengeluaran.map((x) => keBulan(x.tanggal)), ...Object.keys(data.periode)])].sort().reverse();
+  return `
+  <section class="panel">
+    <p class="hint" style="margin-top:0">Menyetujui periode berarti menutupnya (close date). Setelah ditutup, admin tidak bisa menambah atau menghapus pengeluaran di periode itu.</p>
+    ${periodeAda.length ? `<div class="table-scroll"><table>
+      <thead><tr><th>Periode</th><th class="num">Transaksi</th><th class="num">Total (Rp)</th><th>Status</th><th></th></tr></thead>
+      <tbody>${periodeAda.map((p) => {
+        const list = data.pengeluaran.filter((x) => x.tanggal.startsWith(p));
+        const tutup = statusPeriode(p) === "closed";
+        return `<tr><td>${labelBulan(p)}</td><td class="num">${list.length}</td><td class="num">${angka(list.reduce((a, x) => a + x.nominal, 0))}</td>
+          <td>${tutup ? pill("Ditutup " + labelTgl(data.periode[p].tanggal), "good") : pill("Terbuka", "warn")}</td>
+          <td><div class="row" style="flex-wrap:nowrap">
+            <button class="btn sm" type="button" data-aksi="lihat-periode" data-periode="${p}">Lihat</button>
+            ${tutup ? "" : `<button class="btn sm primary" type="button" data-aksi="buka-modal" data-jenis="tutup-periode" data-periode="${p}">Setujui & tutup</button>`}
+          </div></td></tr>`;
+      }).join("")}</tbody>
+    </table></div>` : `<p class="empty">Belum ada pengeluaran yang dicatat.</p>`}
+  </section>`;
+}
+
+/* ---------- OWNER: Kelola pengguna ---------- */
+function viewPengguna() {
+  const saya = data.profil.id;
+  return `
+  <section class="panel">
+    <p class="hint" style="margin-top:0">Semua yang mendaftar otomatis menjadi mahasiswa. Untuk menjadikan seseorang admin, minta dia daftar dengan emailnya, lalu ubah rolenya di sini.</p>
+    <div class="table-scroll"><table>
+      <thead><tr><th>Nama</th><th>Email</th><th>Role</th></tr></thead>
+      <tbody>${data.users.map((x) => `<tr><td>${esc(x.nama)}</td><td class="mono">${esc(x.email)}</td>
+        <td style="width:210px"><select data-ubah="role" data-id="${x.id}" aria-label="Role ${esc(x.nama)}" ${x.id === saya ? "disabled" : ""}>
+          ${Object.entries(ROLE_LABEL).map(([k, l]) => `<option value="${k}" ${x.role === k ? "selected" : ""}>${l}</option>`).join("")}</select>
+          ${x.id === saya ? `<div style="font-size:12px;color:var(--muted)">Akun Anda sendiri</div>` : ""}</td></tr>`).join("")}</tbody>
+    </table></div>
+    <p class="note" style="margin-top:12px">Mengubah mahasiswa menjadi admin akan menghapus data mahasiswanya (jika belum punya tagihan). Mengubah kembali menjadi mahasiswa akan membuat no. register baru.</p>
+  </section>`;
+}
+
+/* ---------- POP-UP ---------- */
+function kerangkaModal(judul, isi, lebar = false) {
+  return `<div class="modal-backdrop" data-aksi="tutup-modal-latar">
+    <div class="modal ${lebar ? "wide" : ""}" role="dialog" aria-modal="true" aria-label="${esc(judul.replace(/<[^>]+>/g, ""))}">
+      <div class="modal-head"><h2>${judul}</h2><button class="x" type="button" data-aksi="tutup-modal" aria-label="Tutup">&times;</button></div>
+      ${isi}
+    </div></div>`;
+}
+
+function viewModal() {
+  const md = state.modal;
+  if (md.jenis === "bayar") {
+    const t = data.tagihan.find((x) => x.id === md.id);
+    if (!t) return "";
+    const r = ringkasTagihan(t, pembayaranTagihan(t.id), bulanIni());
+    return kerangkaModal(`Bayar cicilan ke-${t.ke}`, `
+      <form data-form="bayar" novalidate>
+        <input type="hidden" name="tagihanId" value="${t.id}">
+        <div class="modal-body">
+          <dl class="info-list summary-box">
+            <dt>Jatuh tempo</dt><dd>${labelBulan(t.jatuhTempo)}</dd>
+            <dt>Tagihan</dt><dd class="mono">${rp(t.nominal)}</dd>
+            <dt>Sudah dibayar</dt><dd class="mono">${rp(r.terbayar)}</dd>
+            ${r.menunggu ? `<dt>Menunggu verifikasi</dt><dd class="mono">${rp(r.menunggu)}</dd>` : ""}
+            <dt><strong>Maksimal dibayar</strong></dt><dd class="mono"><strong>${rp(r.bisaDibayar)}</strong></dd>
+          </dl>
+          <p class="legend" style="margin:0"><span class="wajib">*</span> wajib diisi</p>
+          <label class="field"><span>Nominal transfer (Rp)${W}</span>
+            <input type="number" name="nominal" id="bayar-nominal" min="1" max="${r.bisaDibayar}" step="1000" value="${r.bisaDibayar}"></label>
+          <p class="note">Boleh bayar kurang dari sisa tagihan; sisanya tetap tercatat di cicilan ini. Bayar lebih tidak diperbolehkan.</p>
+          <label class="field"><span>Tanggal transfer${W}</span><input type="date" name="tanggal" id="bayar-tanggal" max="${hariIni()}" value="${hariIni()}"></label>
+          <label class="field"><span>Bukti mutasi rekening (foto atau PDF)${W}</span><input type="file" name="bukti" id="bayar-bukti" accept="image/jpeg,image/png,image/webp,application/pdf"></label>
+          <p class="note">Foto (JPG, PNG, WEBP) atau PDF, maksimal 5 MB. Hanya kamu dan admin yang bisa membuka file ini.</p>
+          <p class="form-error" data-error></p>
+        </div>
+        <div class="modal-foot"><button class="btn" type="button" data-aksi="tutup-modal">Batal</button>
+          <button class="btn primary" type="submit">Kirim bukti pembayaran</button></div>
+      </form>`);
+  }
+  if (md.jenis === "verifikasi") {
+    const p = data.pembayaran.find((x) => x.id === md.id);
+    if (!p) return "";
+    const m = data.mahasiswa.find((x) => x.id === p.mahasiswaId); const t = data.tagihan.find((x) => x.id === p.tagihanId);
+    const r = ringkasTagihan(t, pembayaranTagihan(t.id), bulanIni());
+    return kerangkaModal("Periksa pembayaran", `
+      <form data-form="verifikasi" data-id="${p.id}" data-tanpa-enter novalidate>
+        <div class="modal-body">
+          <dl class="info-list summary-box">
+            <dt>Mahasiswa</dt><dd>${esc(m.nama)} <span class="mono" style="color:var(--muted)">${m.noRegister}</span></dd>
+            <dt>Tagihan</dt><dd>Cicilan ke-${t.ke} (${labelBulan(t.jatuhTempo)}), ${rp(t.nominal)}</dd>
+            <dt>Sudah dibayar</dt><dd class="mono">${rp(r.terbayar)}</dd>
+            <dt>Tanggal transfer</dt><dd>${labelTgl(p.tanggal)}</dd>
+            <dt><strong>Nominal</strong></dt><dd class="mono"><strong>${rp(p.nominal)}</strong></dd>
+          </dl>
+          <div><div style="font-size:13px;color:var(--muted);margin-bottom:6px">Bukti transfer</div>${tampilBukti(p.bukti, md.url)}</div>
+          ${p.nominal < r.sisa ? `<p class="note">Nominal kurang ${rp(r.sisa - p.nominal)} dari sisa tagihan. Kalau dikonfirmasi, kekurangannya tetap tercatat sebagai utang cicilan ini.</p>` : ""}
+          <label class="field">Alasan (diisi kalau menolak) <input type="text" name="alasan" id="verif-alasan" placeholder="contoh: nominal tidak ada di mutasi"></label>
+          <p class="form-error" data-error></p>
+        </div>
+        <div class="modal-foot">
+          <button class="btn danger" type="submit" name="hasil" value="ditolak">Tolak</button>
+          <button class="btn primary" type="submit" name="hasil" value="terverifikasi">Konfirmasi pembayaran</button>
+        </div>
+      </form>`);
+  }
+  if (md.jenis === "kelola") {
+    const m = data.mahasiswa.find((x) => x.id === md.id);
+    if (!m) return "";
+    const sk = skemaDari(m);
+    const user = data.users.find((x) => x.id === m.userId);
+    return kerangkaModal(`${esc(m.nama)} <span class="mono" style="color:var(--muted);font-weight:400;font-size:14px">${m.noRegister}</span>`, `
+      <form data-form="kelola-mahasiswa" data-id="${m.id}" novalidate>
+        <div class="modal-body">
+          <div class="cols-2">
+            <dl class="info-list">
+              <dt>Email</dt><dd class="mono">${esc(user ? user.email : "-")}</dd>
+              <dt>No. HP</dt><dd>${esc(m.hp) || "-"}</dd>
+              <dt>Kota</dt><dd>${esc(m.kota) || "-"}</dd>
+              <dt>Status</dt><dd>${m.sudahMahasiswa === true ? `Mahasiswa ${esc(m.kampus)}` : m.sudahMahasiswa === false ? "Belum mahasiswa (didaftarkan ke PT mitra)" : "Belum diisi"}</dd>
+              <dt>Skema</dt><dd>${sk && data.skema[sk] ? esc(data.skema[sk].nama) : "-"}</dd>
+            </dl>
+            <div class="stack">
+              <label class="field">Tahap
+                <select name="tahap" id="kelola-tahap">${TAHAP.map((t) => `<option ${t === m.tahap ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+              <label class="field">Bulan mulai kerja di Taiwan
+                <input type="date" name="mulaiKerja" id="kelola-mulai" value="${m.mulaiKerja ? m.mulaiKerja + "-01" : ""}"></label>
+              <p class="note">Mengisi bulan mulai kerja akan membuat jadwal tagihan. Rincian biaya saat itu ikut dikunci.</p>
+            </div>
+          </div>
+          <p class="form-error" data-error></p>
+          <div><h2 style="font-size:15px;margin:4px 0 8px">Tagihan</h2>${tabelTagihan(m)}</div>
+        </div>
+        <div class="modal-foot"><button class="btn" type="button" data-aksi="tutup-modal">Tutup</button>
+          <button class="btn primary" type="submit">${m.snapshot ? "Simpan perubahan" : "Simpan & buat tagihan"}</button></div>
+      </form>`, true);
+  }
+  if (md.jenis === "bukti") {
+    const p = data.pembayaran.find((x) => x.id === md.id);
+    if (!p) return "";
+    return kerangkaModal("Bukti transfer", `
+      <div class="modal-body">
+        <dl class="info-list summary-box"><dt>Tanggal</dt><dd>${labelTgl(p.tanggal)}</dd><dt>Nominal</dt><dd class="mono">${rp(p.nominal)}</dd><dt>File</dt><dd class="mono">${esc(namaFileBukti(p.bukti))}</dd></dl>
+        ${tampilBukti(p.bukti, md.url)}
+      </div>
+      <div class="modal-foot"><button class="btn" type="button" data-aksi="tutup-modal">Tutup</button></div>`);
+  }
+  if (md.jenis === "tutup-periode") {
+    const list = data.pengeluaran.filter((x) => x.tanggal.startsWith(md.periode));
+    return kerangkaModal(`Setujui periode ${labelBulan(md.periode)}?`, `
+      <div class="modal-body">
+        <dl class="info-list summary-box"><dt>Transaksi</dt><dd>${list.length}</dd><dt>Total</dt><dd class="mono">${rp(list.reduce((a, x) => a + x.nominal, 0))}</dd></dl>
+        <p style="margin:0">Setelah disetujui, periode ini ditutup <strong>permanen</strong>. Admin tidak bisa lagi menambah atau menghapus pengeluaran di bulan ini, dan laba rugi bulan ini menjadi final.</p>
+      </div>
+      <div class="modal-foot"><button class="btn" type="button" data-aksi="tutup-modal">Batal</button>
+        <button class="btn primary" type="button" data-aksi="tutup-periode" data-periode="${md.periode}">Ya, setujui & tutup</button></div>`);
+  }
+  return "";
+}
+
+const HALAMAN = {
+  "data-diri": viewDataDiri, "estimasi": viewEstimasi, "tagihan": viewTagihan,
+  "mahasiswa": viewMahasiswa, "verifikasi": viewVerifikasi,
+  "ringkasan": viewRingkasan, "operasional": viewOperasional, "hpp": viewHPP,
+  "laba-rugi": viewLabaRugi, "proyeksi": viewProyeksi, "persetujuan": viewPersetujuan, "pengguna": viewPengguna
+};
+
+/* =========================================================
+   BAGIAN 6 — MENGGAMBAR ULANG & UMPAN BALIK
+   ========================================================= */
+const app = document.getElementById("app");
+
+function render() {
+  let html;
+  if (!KONFIG_OK) html = viewKonfig();
+  else if (state.memuat) html = viewMemuat();
+  else if (!data) html = viewLogin();
+  else html = viewLayout() + (state.modal ? viewModal() : "");
+  app.innerHTML = html;
+  state.sorot = null;
+  if (state.modal) { const el = app.querySelector(".modal input:not([type=hidden]), .modal select, .modal .btn.primary"); if (el) el.focus(); }
+}
+
+function toast(jenis, teks, aksi) {
+  const el = document.createElement("div");
+  el.className = "toast " + (jenis === "err" ? "err" : "");
+  el.setAttribute("role", jenis === "err" ? "alert" : "status");
+  el.innerHTML = `<span class="ic">${jenis === "err" ? "!" : "✓"}</span><span class="toast-text">${esc(teks)}</span>`;
+  if (aksi) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "toast-btn"; b.textContent = aksi.label;
+    b.addEventListener("click", () => { el.remove(); aksi.fn(); });
+    el.appendChild(b);
+  }
+  const tutup = document.createElement("button");
+  tutup.type = "button"; tutup.className = "toast-x"; tutup.setAttribute("aria-label", "Tutup notifikasi"); tutup.textContent = "×";
+  tutup.addEventListener("click", () => el.remove());
+  el.appendChild(tutup);
+  const wadah = document.getElementById("toasts");
+  wadah.appendChild(el);
+  while (wadah.children.length > 3) wadah.firstElementChild.remove();
+  setTimeout(() => el.remove(), aksi ? 9000 : jenis === "err" ? 7000 : 4500);
+}
+
+function gagal(form, teks, namaKolom) {
+  form.querySelector("[data-error]").textContent = teks;
+  if (namaKolom) {
+    const kolom = form.querySelector(`[name="${namaKolom}"]`);
+    if (kolom) { kolom.setAttribute("aria-invalid", "true"); kolom.focus(); }
+  }
+  return false;
+}
+
+// Ambil ulang data dari database lalu gambar ulang layar
+async function muatUlang() {
+  try { await muatData(); }
+  catch (e) { toast("err", "Gagal memuat data: " + pesanError(e)); }
+  state.memuat = false;
+  render();
+}
+
+// Setelah aksi berhasil: tutup pop-up, ambil data terbaru, tampilkan notifikasi.
+// urungkan (opsional) = fungsi async untuk membatalkan aksi tadi (tombol "Urungkan").
+async function selesai(teks, urungkan) {
+  state.modal = null;
+  await muatUlang();
+  toast("ok", teks, urungkan ? { label: "Urungkan", fn: async () => {
+    try { await urungkan(); await muatUlang(); toast("ok", "Perubahan dibatalkan. Data kembali seperti sebelumnya."); }
+    catch (e) { toast("err", "Gagal membatalkan: " + pesanError(e)); }
+  } } : null);
+}
+
+/* =========================================================
+   BAGIAN 7 — AKSI TOMBOL
+   ========================================================= */
+const AKSI = {
+  "tab-login": (el) => { state.loginTab = el.dataset.tab; render(); },
+  "buka": (el) => { state.halaman = el.dataset.halaman; render(); window.scrollTo(0, 0); },
+  "buka-modal": (el) => { state.modal = { jenis: el.dataset.jenis, id: Number(el.dataset.id) || null, periode: el.dataset.periode || null }; render(); },
+  "tutup-modal": () => { state.modal = null; render(); },
+  "tutup-modal-latar": (el, e) => { if (e.target === el) { state.modal = null; render(); } },
+  "filter-verif": (el) => { state.filterVerif = el.dataset.filter; render(); },
+  "muat-ulang": async () => { await muatUlang(); toast("ok", "Data diperbarui dari database."); },
+  "keluar": async () => {
+    await sb.auth.signOut();
+    data = null; state.loginTab = "masuk"; state.modal = null;
+    render(); toast("ok", "Kamu sudah keluar.");
+  },
+  "batalkan-bayar": async (el) => {
+    const p = data.pembayaran.find((x) => x.id === Number(el.dataset.id));
+    // .select() setelah delete = minta database mengembalikan baris yang benar-benar terhapus
+    const { data: terhapus, error } = await sb.from("pembayaran").delete().eq("id", p.id).select("id");
+    if (error) return toast("err", pesanError(error));
+    if (!terhapus.length) return toast("err", "Pembayaran ini sudah diproses admin, jadi tidak bisa dibatalkan.");
+    await selesai(`Pengiriman bukti ${rp(p.nominal)} dibatalkan.`, async () => {
+      const { error: e2 } = await sb.from("pembayaran").insert({
+        tagihan_id: p.tagihanId, mahasiswa_id: p.mahasiswaId, nominal: p.nominal, tanggal_transfer: p.tanggal, bukti: p.bukti
+      });
+      if (e2) throw e2;
+    });
+  }
+};
+Object.assign(AKSI, {
+  // Geser periode: data-geser = -1 (mundur), 1 (maju), 0 (kembali ke bulan ini)
+  "geser-ops": (el) => { const n = Number(el.dataset.geser); state.periodeOps = n ? tambahBulan(state.periodeOps, n) : bulanIni(); render(); },
+  "geser-lr": (el) => { const n = Number(el.dataset.geser); state.periodeLR = n ? tambahBulan(state.periodeLR, n) : bulanIni(); render(); },
+  "pilih-periode-lr": (el) => { state.periodeLR = el.dataset.periode; render(); window.scrollTo(0, 0); },
+  "lihat-periode": (el) => { state.periodeOps = el.dataset.periode; state.halaman = "operasional"; render(); },
+  "tambah-baris-hpp": (el) => {
+    const tbody = el.closest("form").querySelector("[data-baris]");
+    tbody.insertAdjacentHTML("beforeend", barisHPP());
+    tbody.lastElementChild.querySelector("input").focus();
+  },
+  "hapus-baris-hpp": (el) => { el.closest("tr").remove(); toast("ok", "Baris dihapus. Klik Simpan untuk menyimpan perubahan."); },
+  "hapus-pengeluaran": async (el) => {
+    const x = data.pengeluaran.find((y) => y.id === Number(el.dataset.id));
+    const { data: terhapus, error } = await sb.from("pengeluaran").delete().eq("id", x.id).select("id");
+    if (error) return toast("err", pesanError(error));
+    if (!terhapus.length) return toast("err", "Pengeluaran ini tidak bisa dihapus.");
+    await selesai(`Pengeluaran "${x.keterangan}" ${rp(x.nominal)} dihapus.`, async () => {
+      const { error: e2 } = await sb.from("pengeluaran").insert({ tanggal: x.tanggal, keterangan: x.keterangan, kas: x.kas, nominal: x.nominal });
+      if (e2) throw e2;
+    });
+  },
+  "tutup-periode": async (el) => {
+    const p = el.dataset.periode;
+    const { error } = await sb.from("periode_tutup").insert({ periode: p + "-01" });
+    if (error) return toast("err", pesanError(error));
+    await selesai(`Periode ${labelBulan(p)} disetujui dan ditutup.`);
+  }
+});
+Object.assign(AKSI, {
+  // Ambil link sementara ke file bukti, lalu buka pop-up
+  "periksa": async (el) => {
+    const p = data.pembayaran.find((x) => x.id === Number(el.dataset.id));
+    let url = null;
+    try { url = await linkBukti(p.bukti); } catch (e) { toast("err", "Bukti tidak bisa dibuka: " + pesanError(e)); }
+    state.modal = { jenis: "verifikasi", id: p.id, url }; render();
+  },
+  "lihat-bukti": async (el) => {
+    const p = data.pembayaran.find((x) => x.id === Number(el.dataset.id));
+    let url = null;
+    try { url = await linkBukti(p.bukti); } catch (e) { toast("err", "Bukti tidak bisa dibuka: " + pesanError(e)); }
+    state.modal = { jenis: "bukti", id: p.id, url }; render();
+  }
+});
+const AKSI_ASYNC = new Set(["muat-ulang", "keluar", "batalkan-bayar", "hapus-pengeluaran", "tutup-periode", "periksa", "lihat-bukti"]); // tombolnya diberi status "Memproses…"
+
+/* =========================================================
+   BAGIAN 8 — FORM
+   Setiap fungsi: cek isian → kirim ke Supabase → tampilkan hasil.
+   ========================================================= */
+const FORM = {
+  "masuk": async (f) => {
+    const d = Object.fromEntries(new FormData(f));
+    if (!d.email.trim()) return gagal(f, "Isi email.", "email");
+    if (!d.password) return gagal(f, "Isi password.", "password");
+    const { error } = await sb.auth.signInWithPassword({ email: d.email.trim(), password: d.password });
+    if (error) return gagal(f, pesanError(error), "password");
+    state.halaman = null;
+    await muatUlang();
+    if (data) toast("ok", `Selamat datang, ${data.profil.nama}.`);
+  },
+
+  "daftar": async (f) => {
+    const d = Object.fromEntries(new FormData(f));
+    const nama = d.nama.trim(), email = d.email.trim().toLowerCase();
+    if (!nama) return gagal(f, "Isi nama lengkap.", "nama");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return gagal(f, "Format email belum benar.", "email");
+    if (d.password.length < 6) return gagal(f, "Password minimal 6 karakter.", "password");
+
+    // options.data.nama dibaca oleh trigger di database untuk mengisi profil
+    const { data: hasil, error } = await sb.auth.signUp({ email, password: d.password, options: { data: { nama } } });
+    if (error) return gagal(f, pesanError(error), "email");
+    if (!hasil.session) {
+      state.loginTab = "masuk"; render();
+      return toast("ok", "Akun dibuat. Konfirmasi lewat email dulu, lalu masuk. (Untuk uji coba, matikan 'Confirm email' di Supabase.)");
+    }
+    state.halaman = null;
+    await muatUlang();
+    const m = data && mahasiswaSaya();
+    toast("ok", `Pendaftaran berhasil. Nomor register kamu ${m ? m.noRegister : "-"}. Silakan lengkapi data diri.`);
+  },
+
+  "data-diri": async (f) => {
+    const m = mahasiswaSaya();
+    const d = Object.fromEntries(new FormData(f));
+    if (!d.nama.trim()) return gagal(f, "Nama tidak boleh kosong.", "nama");
+    const ubah = { nama: d.nama.trim(), hp: (d.hp || "").trim(), kota: (d.kota || "").trim() };
+    if (!m.snapshot) {
+      if (!d.status) return gagal(f, "Pilih status kemahasiswaan.", "status");
+      if (d.status === "ya" && !(d.kampus || "").trim()) return gagal(f, "Isi nama kampus.", "kampus");
+      ubah.sudah_mahasiswa = d.status === "ya";
+      ubah.kampus = ubah.sudah_mahasiswa ? d.kampus.trim() : "";
+    }
+    const { error } = await sb.from("mahasiswa").update(ubah).eq("id", m.id);
+    if (error) return gagal(f, pesanError(error));
+    const sk = m.snapshot ? m.snapshot.skema : (ubah.sudah_mahasiswa ? "ptlain" : "hcts");
+    await selesai(`Data diri tersimpan. Skema kamu: ${data.skema[sk] ? data.skema[sk].nama : sk}.`);
+  },
+
+  "bayar": async (f) => {
+    const d = new FormData(f);
+    const t = data.tagihan.find((x) => x.id === Number(d.get("tagihanId")));
+    const r = ringkasTagihan(t, pembayaranTagihan(t.id), bulanIni());
+    const nominal = Number(d.get("nominal"));
+    const err = cekNominalBayar(nominal, r.bisaDibayar);
+    if (err) return gagal(f, err, "nominal");
+    const tanggal = d.get("tanggal");
+    if (!tanggal) return gagal(f, "Isi tanggal transfer.", "tanggal");
+    if (tanggal > hariIni()) return gagal(f, "Tanggal transfer tidak boleh di masa depan.", "tanggal");
+    const file = d.get("bukti");
+    if (!file || !file.name) return gagal(f, "Lampirkan bukti mutasi rekening (foto atau PDF).", "bukti");
+    if (!TIPE_BUKTI.includes(file.type)) return gagal(f, "Format file harus JPG, PNG, WEBP, atau PDF.", "bukti");
+    if (file.size > MAKS_BUKTI) return gagal(f, `Ukuran file ${(file.size / 1048576).toFixed(1)} MB. Maksimal 5 MB; coba foto dengan resolusi lebih kecil.`, "bukti");
+
+    // 1) Unggah file ke folder milik akun ini: <id akun>/tagihan-<id>-<waktu>.<ekstensi>
+    const ekstensi = (file.name.split(".").pop() || "jpg").toLowerCase();
+    const lokasi = `${data.profil.id}/tagihan-${t.id}-${Date.now()}.${ekstensi}`;
+    const { error: eUnggah } = await sb.storage.from(BUCKET_BUKTI).upload(lokasi, file, { contentType: file.type });
+    if (eUnggah) return gagal(f, "Gagal mengunggah bukti: " + pesanError(eUnggah), "bukti");
+
+    // 2) Simpan pembayaran yang menautkan file tadi
+    const { data: baru, error } = await sb.from("pembayaran")
+      .insert({ tagihan_id: t.id, mahasiswa_id: t.mahasiswaId, nominal, tanggal_transfer: tanggal, bukti: lokasi })
+      .select("id").single();
+    if (error) {
+      await sb.storage.from(BUCKET_BUKTI).remove([lokasi]); // batal → hapus file yang terlanjur terunggah
+      return gagal(f, pesanError(error), "nominal");
+    }
+    state.sorot = baru.id;
+    await selesai(`Bukti pembayaran ${rp(nominal)} untuk cicilan ke-${t.ke} terkirim. Menunggu verifikasi admin.`);
+  },
+
+  "verifikasi": async (f, tombol) => {
+    const p = data.pembayaran.find((x) => x.id === Number(f.dataset.id));
+    const hasil = tombol && tombol.value;
+    const alasan = f.querySelector('[name="alasan"]').value.trim();
+    if (hasil === "ditolak" && !alasan) return gagal(f, "Tulis alasan penolakan supaya mahasiswa tahu apa yang salah.", "alasan");
+    const { data: diubah, error } = await sb.from("pembayaran")
+      .update({ status: hasil, catatan: hasil === "ditolak" ? "Ditolak: " + alasan : "" })
+      .eq("id", p.id).select("id");
+    if (error) return gagal(f, pesanError(error));
+    if (!diubah.length) return gagal(f, "Akun ini tidak punya izin untuk memverifikasi.");
+    const m = data.mahasiswa.find((x) => x.id === p.mahasiswaId);
+    await selesai(`Pembayaran ${m.nama} sebesar ${rp(p.nominal)} ${hasil === "terverifikasi" ? "dikonfirmasi" : "ditolak"}.`, async () => {
+      const { error: e2 } = await sb.from("pembayaran").update({ status: "menunggu", catatan: "" }).eq("id", p.id);
+      if (e2) throw e2;
+    });
+  },
+
+  "kelola-mahasiswa": async (f) => {
+    const m = data.mahasiswa.find((x) => x.id === Number(f.dataset.id));
+    const d = Object.fromEntries(new FormData(f));
+    // rpc = memanggil fungsi atur_mahasiswa() yang ada di database
+    const { error } = await sb.rpc("atur_mahasiswa", {
+      p_id: m.id, p_tahap: d.tahap, p_mulai_kerja: d.mulaiKerja || null
+    });
+    if (error) return gagal(f, pesanError(error), "mulaiKerja");
+    const jadiTagihan = d.mulaiKerja && d.mulaiKerja.slice(0, 7) !== m.mulaiKerja;
+    await selesai(jadiTagihan ? `Data ${m.nama} tersimpan. Jadwal tagihan sudah dibuat.` : `Data ${m.nama} tersimpan.`);
+  }
+};
+
+Object.assign(FORM, {
+  "pengeluaran": async (f) => {
+    const d = Object.fromEntries(new FormData(f));
+    const nominal = Number(d.nominal);
+    if (!d.tanggal) return gagal(f, "Isi tanggal pengeluaran.", "tanggal");
+    if (!d.tanggal.startsWith(state.periodeOps)) return gagal(f, `Tanggal harus di periode ${labelBulan(state.periodeOps)}.`, "tanggal");
+    if (!d.keterangan.trim()) return gagal(f, "Isi keterangan, misalnya \"Listrik\".", "keterangan");
+    if (!(nominal > 0)) return gagal(f, "Nominal harus lebih dari 0.", "nominal");
+    // dibuat_oleh terisi otomatis di database (auth.uid())
+    const { data: baru, error } = await sb.from("pengeluaran")
+      .insert({ tanggal: d.tanggal, keterangan: d.keterangan.trim(), kas: d.kas, nominal })
+      .select("id").single();
+    if (error) return gagal(f, pesanError(error));
+    state.sorot = baru.id;
+    await selesai(`Pengeluaran "${d.keterangan.trim()}" ${rp(nominal)} dicatat ke ${d.kas}.`);
+  },
+
+  "hpp": async (f) => {
+    const kode = f.dataset.skema;
+    const d = new FormData(f);
+    const nama = d.getAll("nama"), anggaran = d.getAll("anggaran"), waktu = d.getAll("waktu");
+    const komponen = nama.map((n, i) => ({ nama: n.trim(), anggaran: Number(anggaran[i]) || 0, waktu: waktu[i] }));
+    if (!komponen.length) return gagal(f, "Minimal harus ada satu komponen biaya.");
+    if (komponen.some((k) => !k.nama)) return gagal(f, "Setiap komponen harus punya keterangan.");
+    if (komponen.some((k) => k.anggaran < 0)) return gagal(f, "Anggaran tidak boleh minus.");
+    const cicilanNominal = Number(d.get("cicilanNominal")), cicilanBulan = Math.floor(Number(d.get("cicilanBulan")));
+    if (!(cicilanNominal > 0)) return gagal(f, "Cicilan per bulan harus lebih dari 0.", "cicilanNominal");
+    if (!(cicilanBulan >= 1 && cicilanBulan <= 60)) return gagal(f, "Jumlah bulan cicilan harus antara 1 dan 60.", "cicilanBulan");
+
+    const lama = data.skema[kode]; // disimpan untuk tombol Urungkan
+    const simpan = (cn, cb, kp) => sb.rpc("simpan_skema", { p_kode: kode, p_cicilan_nominal: cn, p_cicilan_bulan: cb, p_komponen: kp });
+    const { error } = await simpan(cicilanNominal, cicilanBulan, komponen);
+    if (error) return gagal(f, pesanError(error));
+    await selesai(`Skema ${lama.nama} tersimpan. Total HPP sekarang ${rp(hitungTotalHPP(komponen).total)}.`, async () => {
+      const { error: e2 } = await simpan(lama.cicilanNominal, lama.cicilanBulan, lama.komponen);
+      if (e2) throw e2;
+    });
+  }
+});
+
+/* =========================================================
+   BAGIAN 9 — PERUBAHAN INPUT
+   ========================================================= */
+const UBAH = {
+  "status-mhs": (el) => {
+    const kampus = document.getElementById("dd-kampus");
+    kampus.disabled = el.value !== "ya";
+    kampus.placeholder = el.value === "ya" ? "contoh: Universitas Indonesia" : "Pilih status dulu";
+    if (el.value === "ya") kampus.focus();
+    toast("ok", el.value === "ya" ? "Skema: Asal PT lain. Isi nama kampus, lalu simpan." : el.value === "tidak" ? "Skema: Asal HCTS. Kamu akan didaftarkan ke PT mitra. Klik Simpan." : "Pilih status kemahasiswaan.");
+  }
+};
+
+Object.assign(UBAH, {
+  "proyeksi-skema": (el) => { state.proyeksi.skema = el.value; render(); },
+  "proyeksi-jumlah": (el) => { state.proyeksi.jumlah = Math.max(0, Math.floor(Number(el.value) || 0)); render(); },
+  "proyeksi-ops": (el) => { state.proyeksi.ops = Math.max(0, Number(el.value) || 0); render(); },
+  "role": (el) => jalankan(async () => {
+    const x = data.users.find((u) => u.id === el.dataset.id);
+    const roleLama = x.role;
+    const ubahRole = (r) => sb.from("profiles").update({ role: r }).eq("id", x.id).select("id");
+    const { data: diubah, error } = await ubahRole(el.value);
+    if (error || !diubah.length) { el.value = roleLama; return toast("err", error ? pesanError(error) : "Hanya product owner yang boleh mengubah role."); }
+    await selesai(`Role ${x.nama} sekarang ${ROLE_LABEL[el.value]}.`, async () => {
+      const { error: e2 } = await ubahRole(roleLama);
+      if (e2) throw e2;
+    });
+  })
+});
+
+/* =========================================================
+   BAGIAN 10 — EVENT
+   ========================================================= */
+// Jalankan fungsi (bisa async). Selama berjalan, tombolnya dikunci & bertuliskan "Memproses…"
+async function jalankan(fn, tombol) {
+  const pakaiTombol = tombol && tombol.tagName === "BUTTON";
+  if (pakaiTombol) { tombol.disabled = true; tombol.dataset.teksAsli = tombol.textContent; tombol.textContent = "Memproses…"; }
+  try { await fn(); }
+  catch (e) { toast("err", pesanError(e)); }
+  finally { if (pakaiTombol && tombol.isConnected) { tombol.disabled = false; tombol.textContent = tombol.dataset.teksAsli; } }
+}
+
+function kirimForm(f, tombol) {
+  if (!f || !FORM[f.dataset.form]) return;
+  const err = f.querySelector("[data-error]"); if (err) err.textContent = "";
+  f.querySelectorAll("[aria-invalid]").forEach((x) => x.removeAttribute("aria-invalid"));
+  jalankan(() => FORM[f.dataset.form](f, tombol), tombol);
+}
+
+app.addEventListener("click", (e) => {
+  const tombolKirim = e.target.closest('button[type="submit"]');
+  if (tombolKirim && tombolKirim.form) { e.preventDefault(); return kirimForm(tombolKirim.form, tombolKirim); }
+  const el = e.target.closest("[data-aksi]");
+  if (!el || !AKSI[el.dataset.aksi]) return;
+  if (AKSI_ASYNC.has(el.dataset.aksi)) jalankan(() => AKSI[el.dataset.aksi](el, e), el);
+  else AKSI[el.dataset.aksi](el, e);
+});
+app.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || e.target.tagName !== "INPUT" || !e.target.form) return;
+  e.preventDefault();
+  const f = e.target.form;
+  if (f.dataset.tanpaEnter !== undefined) return;
+  kirimForm(f, f.querySelector('button[type="submit"].primary') || f.querySelector('button[type="submit"]'));
+});
+app.addEventListener("submit", (e) => { e.preventDefault(); kirimForm(e.target, e.submitter); });
+app.addEventListener("change", (e) => {
+  const el = e.target.closest("[data-ubah]");
+  if (el && UBAH[el.dataset.ubah]) UBAH[el.dataset.ubah](el);
+});
+app.addEventListener("input", (e) => { if (e.target.removeAttribute) e.target.removeAttribute("aria-invalid"); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.modal) { state.modal = null; render(); } });
+
+/* =========================================================
+   MULAI
+   ========================================================= */
+state.periodeOps = bulanIni();
+state.periodeLR = bulanIni();
+render();
+if (KONFIG_OK) {
+  muatUlang();
+  // Kalau sesi login berakhir (misalnya keluar di tab lain), kembali ke halaman masuk
+  sb.auth.onAuthStateChange((event) => { if (event === "SIGNED_OUT" && data) { data = null; state.modal = null; render(); } });
+}
+</script>
+</body>
+</html>
