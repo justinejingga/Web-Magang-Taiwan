@@ -26,7 +26,7 @@
   body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 15px; line-height: 1.5; }
 
   /* Layout utama */
-  .shell { display: grid; grid-template-columns: 248px 1fr; min-height: 100vh; }
+  .shell { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100vh; }
   .side { background: var(--panel); border-right: 1px solid var(--line); padding: 20px 14px; display: flex; flex-direction: column; gap: 18px; }
   .brand { font-weight: 700; font-size: 17px; padding: 0 8px; display: flex; align-items: center; gap: 10px; }
   .brand .logo { width: 30px; height: 30px; border-radius: 8px; background: var(--accent); color: #fff; display: grid; place-items: center; font-size: 14px; }
@@ -42,9 +42,9 @@
   .side-foot button { font: inherit; font-size: 13px; background: transparent; color: var(--muted); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; cursor: pointer; text-align: left; }
   .side-foot button:hover { color: var(--ink); border-color: var(--accent); }
   .main { padding: 28px 28px 48px; min-width: 0; }
-  .main-inner { max-width: 1080px; display: grid; gap: 18px; }
+  .main-inner { max-width: 1080px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
   @media (max-width: 820px) {
-    .shell { grid-template-columns: 1fr; }
+    .shell { grid-template-columns: minmax(0, 1fr); }
     .menu { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
     .main { padding: 20px 16px 40px; }
   }
@@ -189,6 +189,10 @@
     @keyframes masuk { from { transform: translateY(-8px); opacity: .3; } }
     @keyframes muncul { from { transform: scale(.97); opacity: .5; } }
   }
+  /* v2: tombol berbentuk tautan, keterangan kecil di bawah teks */
+  .btn-link { font: inherit; font-weight: 500; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+  .btn-link:hover { text-decoration: underline; }
+  .formula { display: block; font-size: 12px; color: var(--muted); font-weight: 400; }
 </style>
 </head>
 <body>
@@ -199,176 +203,238 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <!-- URL & key milikmu (file terpisah, supaya tidak tertimpa saat file ini diperbarui) -->
 <script src="config.js"></script>
-
 <script>
 /* =========================================================
-   BAGIAN 1 — KONEKSI & DATA (Supabase)
-   Bagian inilah yang menggantikan localStorage di prototipe.
-   Aturan penting (bayar lebih, periode tutup, hak akses) dijaga
-   oleh DATABASE. Pengecekan di sini hanya supaya pesan errornya
-   muncul lebih cepat dan lebih ramah.
+   PORTAL MAGANG TAIWAN v2 — hanya untuk admin & product owner
+
+   Susunan file:
+     BAGIAN 1  Koneksi & data (Supabase)
+     BAGIAN 2  Logika hitungan (fungsi murni, tanpa tampilan)
+     BAGIAN 3  Format & bantuan
+     BAGIAN 4  State tampilan & menu
+     BAGIAN 5  Halaman
+     BAGIAN 6  Pop-up (modal)
+     BAGIAN 7  Menggambar ulang & umpan balik
+     BAGIAN 8  Aksi tombol
+     BAGIAN 9  Form
+     BAGIAN 10 Event
+
+   Aturan penting (lebih bayar, simulasi HPP tetap, periode tutup,
+   hak akses) dijaga oleh DATABASE. Pengecekan di sini hanya supaya
+   pesan errornya muncul lebih cepat dan lebih ramah.
+
+   Nama isian form = nama kolom di database (contoh name="no_kk"),
+   jadi datanya bisa langsung dikirim ke Supabase.
+   ========================================================= */
+
+/* =========================================================
+   BAGIAN 1 — KONEKSI & DATA
    ========================================================= */
 const KONFIG_OK = !!(window.SUPABASE_URL && window.SUPABASE_KEY && !window.SUPABASE_KEY.includes("TEMPEL"));
 const sb = KONFIG_OK ? supabase.createClient(window.SUPABASE_URL, window.SUPABASE_KEY) : null;
 
-const TAHAP = ["Pendaftaran", "Pelatihan HCTS", "Pengurusan dokumen", "Penempatan", "Bekerja", "Selesai"];
-const ROLE_LABEL = { mahasiswa: "Mahasiswa", admin: "Admin (HCTS)", owner: "Product owner" };
+const TAHAP = ["Pendaftaran", "Pelatihan HCTS", "Pengurusan dokumen", "Penempatan", "Bekerja", "Selesai", "Berhenti"];
+const ROLE_LABEL = { menunggu: "Menunggu akses", admin: "Admin (HCTS)", owner: "Product owner" };
+const JENIS_KAS = { operasional: "Kas operasional", mahasiswa: "Kas mahasiswa" };
+const PERGURUAN_TINGGI = ["Lampung", "Medan"];   // pilihan cepat; nama lain tetap bisa diketik
+const AGAMA = ["Islam", "Kristen", "Katolik", "Hindu", "Buddha", "Konghucu"];
 
-// Salinan data dari database, dalam bentuk yang sama seperti di prototipe
-let data = null;
+let data = null; // salinan data dari database
 
-const keBulan = (tgl) => (tgl ? tgl.slice(0, 7) : null); // "2026-09-01" → "2026-09"
-
-// Jalankan query Supabase; kalau error, lempar supaya ditangkap di atasnya
 async function ambil(query) {
   const { data: hasil, error } = await query;
   if (error) throw error;
   return hasil;
 }
 
-// Ambil semua data yang boleh dilihat akun ini.
-// RLS di database otomatis menyaring: mahasiswa hanya dapat miliknya sendiri.
 async function muatData() {
   const { data: { session } } = await sb.auth.getSession();
   if (!session) { data = null; return; }
 
   const profil = await ambil(sb.from("profiles").select("id, email, nama, role").eq("id", session.user.id).maybeSingle());
-  if (!profil) throw new Error("Profil akun ini tidak ditemukan. Kemungkinan akun dibuat sebelum schema.sql dijalankan; hapus akunnya di Supabase lalu daftar ulang.");
-  const staf = profil.role !== "mahasiswa";
+  if (!profil) throw new Error("Profil akun ini tidak ditemukan. Jalankan ulang bagian akhir 02_skema_v2.sql (membuat profil untuk akun yang sudah ada).");
+  if (profil.role === "menunggu") { data = { profil }; return; }
 
-  const kosong = Promise.resolve([]); // mahasiswa tidak perlu (dan tidak boleh) mengambil data keuangan
-  const [mhsRows, skemaRows, kompRows, tagRows, bayRows, userRows, opsRows, tutupRows, kasRows, lrRows] = await Promise.all([
+  const [mahasiswa, skemaRows, komponen, tagihan, hpp, penerimaan, pengeluaran, opsTetap, tutup, kas, users] = await Promise.all([
     ambil(sb.from("mahasiswa").select("*").order("no_register", { ascending: false })),
-    ambil(sb.from("skema").select("*")),
+    ambil(sb.from("skema").select("*").order("kode")),
     ambil(sb.from("komponen_biaya").select("*").order("urutan").order("id")),
     ambil(sb.from("tagihan").select("*").order("ke")),
-    ambil(sb.from("pembayaran").select("*").order("id", { ascending: false })),
-    staf ? ambil(sb.from("profiles").select("id, email, nama, role").order("nama")) : Promise.resolve([profil]),
-    staf ? ambil(sb.from("pengeluaran").select("*").order("tanggal")) : kosong,
-    staf ? ambil(sb.from("periode_tutup").select("*")) : kosong,
-    ambil(sb.from("kas").select("nama").order("nama")),
-    staf ? ambil(sb.from("laba_rugi_bulanan").select("*")) : kosong
+    ambil(sb.from("hpp_mahasiswa").select("*").order("urutan").order("id")),
+    ambil(sb.from("penerimaan").select("*").order("tanggal", { ascending: false }).order("id", { ascending: false })),
+    ambil(sb.from("pengeluaran").select("*").order("tanggal").order("id")),
+    ambil(sb.from("operasional_tetap").select("*").order("berlaku_mulai", { ascending: false })),
+    ambil(sb.from("periode_tutup").select("*")),
+    ambil(sb.from("saldo_kas").select("*").order("id")),
+    ambil(sb.from("profiles").select("id, email, nama, role").order("email"))
   ]);
 
   const skema = {};
-  for (const s of skemaRows) skema[s.kode] = { nama: s.nama, cicilanNominal: s.cicilan_nominal, cicilanBulan: s.cicilan_bulan, komponen: [] };
-  for (const k of kompRows) if (skema[k.skema_kode]) skema[k.skema_kode].komponen.push({ nama: k.nama, anggaran: k.anggaran, waktu: k.waktu });
+  for (const s of skemaRows) skema[s.kode] = { ...s, komponen: [] };
+  for (const k of komponen) if (skema[k.skema_kode]) skema[k.skema_kode].komponen.push(k);
 
-  // Ubah nama kolom database (snake_case) ke bentuk yang dipakai tampilan (camelCase)
   data = {
-    profil,
-    skema,
-    users: userRows,
-    mahasiswa: mhsRows.map((r) => ({
-      id: r.id, userId: r.user_id, noRegister: r.no_register, tanggalDaftar: r.tanggal_daftar,
-      nama: r.nama, hp: r.hp, kota: r.kota, sudahMahasiswa: r.sudah_mahasiswa, kampus: r.kampus,
-      tahap: r.tahap, mulaiKerja: keBulan(r.mulai_kerja),
-      snapshot: r.skema_kode ? {
-        skema: r.skema_kode, nama: skema[r.skema_kode] ? skema[r.skema_kode].nama : r.skema_kode,
-        komponen: r.rincian_biaya || [], cicilanNominal: r.cicilan_nominal, cicilanBulan: r.cicilan_bulan, hppTotal: r.hpp_total
-      } : null
-    })),
-    tagihan: tagRows.map((r) => ({ id: r.id, mahasiswaId: r.mahasiswa_id, ke: r.ke, jatuhTempo: keBulan(r.jatuh_tempo), nominal: r.nominal })),
-    pembayaran: bayRows.map((r) => ({
-      id: r.id, tagihanId: r.tagihan_id, mahasiswaId: r.mahasiswa_id, nominal: r.nominal,
-      tanggal: r.tanggal_transfer, bukti: r.bukti, status: r.status, catatan: r.catatan
-    })),
-    pengeluaran: opsRows.map((r) => ({ id: r.id, tanggal: r.tanggal, keterangan: r.keterangan, kas: r.kas, nominal: r.nominal, olehUserId: r.dibuat_oleh })),
-    // periode yang sudah ditutup, dengan kunci "YYYY-MM"
-    periode: Object.fromEntries(tutupRows.map((r) => [keBulan(r.periode), { tanggal: r.ditutup_pada.slice(0, 10), olehUserId: r.ditutup_oleh }])),
-    kasList: kasRows.map((r) => r.nama),
-    // hasil view laba_rugi_bulanan, dengan kunci "YYYY-MM"
-    labaRugi: Object.fromEntries(lrRows.map((r) => [keBulan(r.periode), {
-      pendapatan: r.pendapatan, hpp: r.hpp, labaKotor: r.laba_kotor, biaya: r.biaya_operasional, labaBersih: r.laba_bersih, final: r.final
-    }]))
+    profil, skema, mahasiswa, tagihan, hpp, penerimaan, pengeluaran, opsTetap, kas, users,
+    periodeTutup: new Set(tutup.map((r) => r.periode.slice(0, 7))),   // isi "YYYY-MM"
+    lr: [], lrError: null
   };
+  await muatLabaRugi();
+}
+
+// Laba rugi dihitung di database (fungsi laba_rugi) untuk rentang yang dipilih
+async function muatLabaRugi() {
+  try {
+    data.lr = await ambil(sb.rpc("laba_rugi", { p_dari: state.lr.dari + "-01", p_sampai: state.lr.sampai + "-01" }));
+    data.lrError = null;
+  } catch (e) { data.lr = []; data.lrError = pesanError(e); }
 }
 
 // Terjemahkan pesan error dari Supabase ke bahasa yang mudah dipahami
 function pesanError(e) {
   const m = (e && (e.message || String(e))) || "Terjadi kesalahan.";
   if (/Invalid login credentials/i.test(m)) return "Email atau password salah.";
-  if (/already registered|already been registered|already exists/i.test(m)) return "Email ini sudah terdaftar. Silakan masuk.";
-  if (/Password should be at least/i.test(m)) return "Password minimal 6 karakter.";
-  if (/Email not confirmed/i.test(m)) return "Email belum dikonfirmasi. Untuk uji coba, matikan 'Confirm email' di pengaturan Authentication Supabase.";
-  if (/valid email|invalid format/i.test(m)) return "Format email belum benar.";
+  if (/Email not confirmed/i.test(m)) return "Email belum dikonfirmasi. Buat akun lewat Authentication → Add user dengan 'Auto confirm' dicentang.";
   if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return "Tidak bisa terhubung ke Supabase. Periksa internet dan isi config.js.";
   if (/Invalid API key|No API key|apikey/i.test(m)) return "Key Supabase salah. Periksa SUPABASE_KEY di config.js.";
-  if (/row-level security|permission denied/i.test(m)) return "Akun ini tidak punya izin untuk aksi tersebut.";
   if (/rate limit/i.test(m)) return "Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi.";
   if (/exceeded the maximum allowed size|Payload too large/i.test(m)) return "Ukuran file terlalu besar (maksimal 5 MB).";
   if (/mime type|not supported/i.test(m)) return "Format file harus JPG, PNG, WEBP, atau PDF.";
-  if (/Bucket not found/i.test(m)) return "Tempat penyimpanan bukti belum dibuat. Jalankan 003_storage.sql di Supabase.";
-  if (/anggaran_check/.test(m)) return "Anggaran tidak boleh minus.";
-  if (/komponen_biaya_nama_check/.test(m)) return "Setiap komponen harus punya keterangan.";
+  if (/Bucket not found/i.test(m)) return "Tempat penyimpanan bukti belum ada. Jalankan 02_skema_v2.sql di Supabase.";
+  if (/Could not find the function|does not exist/i.test(m)) return "Database belum versi terbaru. Jalankan 01_reset.sql lalu 02_skema_v2.sql di Supabase.";
+  if (/nik_check/.test(m)) return "NIK harus 16 digit angka (atau kosongkan dulu).";
+  if (/no_kk_check/.test(m)) return "No. KK harus 16 digit angka (atau kosongkan dulu).";
+  if (/mahasiswa_nama_check/.test(m)) return "Nama mahasiswa wajib diisi.";
+  if (/bayar_mhs_lengkap/.test(m)) return "Kalau tanggal terima dari mahasiswa diisi, nominal dan kas wajib diisi.";
+  if (/bayar_lengkap/.test(m)) return "Kalau tanggal bayar diisi, realisasi dan kas wajib diisi.";
+  if (/kas_nama_key/.test(m)) return "Nama kas sudah dipakai. Pakai nama lain.";
+  if (/kas_id_fkey/.test(m)) return "Kas ini sudah dipakai di transaksi, jadi tidak bisa dihapus. Nonaktifkan saja.";
+  if (/penerimaan_tagihan_id_fkey|penerimaan_mahasiswa_id_fkey/.test(m)) return "Data ini sudah punya pembayaran cicilan, jadi tidak bisa dihapus.";
+  if (/operasional_tetap_pkey/.test(m)) return "Bulan itu sudah punya angka operasional tetap. Hapus dulu yang lama.";
+  if (/periode_tutup_pkey/.test(m)) return "Periode ini sudah ditutup sebelumnya.";
   if (/cicilan_nominal_check/.test(m)) return "Cicilan per bulan harus lebih dari 0.";
   if (/cicilan_bulan_check/.test(m)) return "Jumlah bulan cicilan harus antara 1 dan 60.";
-  if (/pengeluaran_nominal_check/.test(m)) return "Nominal harus lebih dari 0.";
-  if (/pengeluaran_kas_fkey/.test(m)) return "Sumber kas tidak terdaftar.";
-  if (/periode_tutup_pkey|duplicate key/.test(m)) return "Periode ini sudah ditutup sebelumnya.";
-  return m;
+  if (/nominal_check/.test(m)) return "Nominal harus lebih dari 0.";
+  if (/row-level security|permission denied/i.test(m)) return "Akun ini tidak punya izin untuk aksi tersebut.";
+  return m; // pesan dari trigger database sudah berbahasa Indonesia
 }
 
 /* =========================================================
-   BAGIAN 2 — LOGIKA (sama seperti prototipe)
+   BAGIAN 2 — LOGIKA HITUNGAN (fungsi murni)
+   Masukan → keluaran, tanpa menyentuh tampilan atau database.
    ========================================================= */
-function hitungTotalHPP(komponen) {
-  let total = 0, diMuka = 0, kemudian = 0;
-  for (const k of komponen) {
-    total += k.anggaran;
-    if (k.waktu === "muka") diMuka += k.anggaran; else kemudian += k.anggaran;
+
+// Status satu cicilan. hari = "YYYY-MM-DD"
+function ringkasTagihan(tagihan, pembayaran, hari) {
+  const terbayar = pembayaran.reduce((a, p) => a + p.nominal, 0);
+  const sisa = tagihan.nominal - terbayar;
+  const bulanTempo = tagihan.jatuh_tempo.slice(0, 7), bulanIni = hari.slice(0, 7);
+  let status;
+  if (sisa <= 0) status = "Lunas";
+  else if (terbayar > 0) status = "Kurang bayar";
+  else if (bulanTempo < bulanIni) status = "Terlambat";
+  else if (tagihan.jatuh_tempo <= hari) status = "Jatuh tempo";
+  else status = "Belum jatuh tempo";
+  return { terbayar, sisa, status };
+}
+
+// Ringkasan keuangan satu mahasiswa
+//   invoice (piutang) = cicilan per bulan × jumlah cicilan
+//   dibayar mahasiswa = uang HPP yang ditransfer mahasiswa (TERPISAH dari invoice)
+//   laba simulasi     = invoice − total HPP simulasi
+//   laba realisasi    = invoice + dibayar mahasiswa − total HPP realisasi (yang belum diisi memakai simulasi)
+function ringkasMahasiswa(m, hppRows, penerimaanRows) {
+  const invoice = m.cicilan_nominal * m.cicilan_bulan;
+  const terbayar = penerimaanRows.reduce((a, p) => a + p.nominal, 0);
+  let simulasi = 0, realisasi = 0, dibayar = 0, belumDibayar = 0, dibayarMhs = 0;
+  for (const h of hppRows) {
+    simulasi += h.simulasi;
+    if (h.tanggal_bayar_mhs) dibayarMhs += h.bayar_mhs;
+    realisasi += h.realisasi ?? h.simulasi;
+    if (h.tanggal_bayar) dibayar += h.realisasi; else belumDibayar += h.realisasi ?? h.simulasi;
   }
-  return { total, diMuka, kemudian };
+  return {
+    invoice, terbayar, sisaPiutang: invoice - terbayar,
+    hppSimulasi: simulasi, hppRealisasi: realisasi, hppDibayar: dibayar, hppBelumDibayar: belumDibayar, dibayarMhs,
+    labaSimulasi: invoice - simulasi, labaRealisasi: invoice + dibayarMhs - realisasi
+  };
 }
-function skemaDari(m) {
-  if (m.sudahMahasiswa === true) return "ptlain";
-  if (m.sudahMahasiswa === false) return "hcts";
-  return null;
+
+// Jumlahkan baris laba rugi per bulan menjadi satu total rentang
+function totalLabaRugi(baris) {
+  const t = { pendapatan: 0, pembayaran_mhs: 0, hpp: 0, laba_kotor: 0, operasional_tetap: 0, operasional_lain: 0, laba_bersih: 0, penerimaan_lain: 0 };
+  for (const b of baris) for (const k in t) t[k] += Number(b[k]);
+  t.danaMasuk = t.pendapatan + t.pembayaran_mhs + t.penerimaan_lain;
+  t.danaKeluar = t.hpp + t.operasional_tetap + t.operasional_lain;
+  return t;
 }
+
 function tambahBulan(yyyymm, n) {
   const [y, m] = yyyymm.split("-").map(Number);
   const d = new Date(y, m - 1 + n, 1);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
-function ringkasTagihan(tagihan, pembayaranTagihan, bulanSekarang) {
-  const terbayar = pembayaranTagihan.filter((p) => p.status === "terverifikasi").reduce((a, p) => a + p.nominal, 0);
-  const menunggu = pembayaranTagihan.filter((p) => p.status === "menunggu").reduce((a, p) => a + p.nominal, 0);
-  const sisa = tagihan.nominal - terbayar;
-  const bisaDibayar = sisa - menunggu;
-  let status;
-  if (sisa <= 0) status = "Lunas";
-  else if (menunggu > 0) status = "Menunggu verifikasi";
-  else if (terbayar > 0) status = "Kurang bayar";
-  else if (tagihan.jatuhTempo < bulanSekarang) status = "Terlambat";
-  else status = "Belum bayar";
-  return { terbayar, menunggu, sisa, bisaDibayar, status };
-}
-function cekNominalBayar(nominal, bisaDibayar) {
-  if (!(nominal > 0)) return "Nominal harus lebih dari 0.";
-  if (nominal > bisaDibayar) return `Pembayaran lebih tidak diperbolehkan. Maksimal untuk tagihan ini ${rp(bisaDibayar)}.`;
-  return null;
+
+// Selisih bulan: selisihBulan("2026-01", "2026-03") = 2
+function selisihBulan(dari, sampai) {
+  const [y1, m1] = dari.split("-").map(Number), [y2, m2] = sampai.split("-").map(Number);
+  return (y2 - y1) * 12 + (m2 - m1);
 }
 
 /* =========================================================
    BAGIAN 3 — FORMAT & BANTUAN
    ========================================================= */
-const rp = (n) => (n < 0 ? "-" : "") + "Rp " + Math.abs(n).toLocaleString("id-ID");
+const rp = (n) => (n < 0 ? "-" : "") + "Rp " + Math.abs(Number(n)).toLocaleString("id-ID");
 const angka = (n) => Number(n).toLocaleString("id-ID");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const labelBulan = (ym) => new Date(ym + "-01T00:00:00").toLocaleDateString("id-ID", { month: "long", year: "numeric" });
-const labelTgl = (d) => new Date(d + "T00:00:00").toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
+const NAMA_BULAN = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+const labelBulan = (ym) => { const [y, m] = ym.split("-"); return `${NAMA_BULAN[Number(m) - 1]} ${y}`; };
+const labelTgl = (d) => (d ? new Date(d + "T00:00:00").toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" }) : "-");
 function hariIni() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
 const bulanIni = () => hariIni().slice(0, 7);
 const W = '<span class="wajib" aria-hidden="true">*</span>';
-
 const pill = (teks, jenis = "") => `<span class="pill ${jenis}">${esc(teks)}</span>`;
-const PILL_TAGIHAN = { "Lunas": "good", "Menunggu verifikasi": "", "Kurang bayar": "warn", "Terlambat": "bad", "Belum bayar": "muted" };
-const PILL_BAYAR = { terverifikasi: "good", menunggu: "", ditolak: "bad" };
+const PILL_TAGIHAN = { "Lunas": "good", "Kurang bayar": "warn", "Terlambat": "bad", "Jatuh tempo": "", "Belum jatuh tempo": "muted" };
+const angkaKelas = (n) => (n < 0 ? "neg" : "");
 
-const statusPeriode = (ym) => (data.periode[ym] ? "closed" : "open");
-const namaUser = (id) => { const u = data.users.find((x) => x.id === id); return u ? u.nama : "-"; };
+// Pencarian data
+const cariMhs = (id) => data.mahasiswa.find((m) => m.id === id);
+const cariKas = (id) => data.kas.find((k) => k.id === id);
+const namaKas = (id) => (cariKas(id) ? cariKas(id).nama : "-");
+const tagihanMhs = (mId) => data.tagihan.filter((t) => t.mahasiswa_id === mId).sort((a, b) => a.ke - b.ke);
+const bayarTagihan = (tId) => data.penerimaan.filter((p) => p.tagihan_id === tId);
+const hppMhs = (mId) => data.hpp.filter((h) => h.mahasiswa_id === mId);
+const terimaMhs = (mId) => data.penerimaan.filter((p) => p.jenis === "cicilan" && p.mahasiswa_id === mId);
+const ringkasMhs = (m) => ringkasMahasiswa(m, hppMhs(m.id), terimaMhs(m.id));
+const namaSkema = (kode) => (data.skema[kode] ? data.skema[kode].nama : kode);
+const tertutup = (tgl) => !!tgl && data.periodeTutup.has(tgl.slice(0, 7));
+const kasAktif = () => data.kas.filter((k) => k.aktif);
 
-// Pemilih bulan dengan tombol ‹ dan › (berfungsi di semua browser, tidak seperti input type="month")
+// Pilihan kas, dikelompokkan per jenis
+function opsiKas(terpilih) {
+  return Object.entries(JENIS_KAS).map(([j, label]) => {
+    const list = data.kas.filter((k) => k.jenis === j && (k.aktif || k.id === terpilih));
+    if (!list.length) return "";
+    return `<optgroup label="${label}">${list.map((k) =>
+      `<option value="${k.id}" ${k.id === terpilih ? "selected" : ""}>${esc(k.nama)} (saldo ${rp(k.saldo)})</option>`).join("")}</optgroup>`;
+  }).join("");
+}
+
+// Pemilih bulan: daftar bulan + kotak tahun (berfungsi di semua browser)
+function pilihBulan(nama, ym, label) {
+  const [y, m] = ym.split("-");
+  return `<span class="row" style="gap:6px;flex-wrap:nowrap" role="group" aria-label="${esc(label)}">
+    <select name="${nama}_bulan" aria-label="${esc(label)}: bulan" style="width:auto">
+      ${NAMA_BULAN.map((b, i) => `<option value="${String(i + 1).padStart(2, "0")}" ${i + 1 === Number(m) ? "selected" : ""}>${b}</option>`).join("")}
+    </select>
+    <input type="number" name="${nama}_tahun" value="${y}" min="2000" max="2100" step="1" style="width:92px;text-align:left" aria-label="${esc(label)}: tahun">
+  </span>`;
+}
+function bacaBulan(d, nama) {
+  const t = Math.floor(Number(d[nama + "_tahun"]));
+  return t >= 2000 && t <= 2100 ? `${t}-${d[nama + "_bulan"]}` : null;
+}
+
+// Pemilih periode dengan tombol ‹ ›
 function navPeriode(ym, aksi) {
   return `<div class="row" role="group" aria-label="Pilih periode">
     <button class="btn sm" type="button" data-aksi="${aksi}" data-geser="-1" aria-label="Bulan sebelumnya">‹</button>
@@ -378,57 +444,53 @@ function navPeriode(ym, aksi) {
   </div>`;
 }
 
-// ---------- Bukti transfer di Supabase Storage ----------
+// ---------- Bukti pembayaran di Supabase Storage ----------
 const BUCKET_BUKTI = "bukti-transfer";
 const TIPE_BUKTI = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
 const MAKS_BUKTI = 5 * 1024 * 1024; // 5 MB
-// Data lama hanya menyimpan nama file (tanpa "/"); data baru menyimpan lokasi file "folder/nama"
-const adaFileBukti = (bukti) => !!bukti && bukti.includes("/");
-const namaFileBukti = (bukti) => (bukti || "").split("/").pop();
-const bukaPdf = (bukti) => /\.pdf$/i.test(bukti || "");
-// Buat link sementara (10 menit) untuk membuka file di bucket privat
-async function linkBukti(bukti) {
-  if (!adaFileBukti(bukti)) return null;
-  const { data: hasil, error } = await sb.storage.from(BUCKET_BUKTI).createSignedUrl(bukti, 600);
-  if (error) throw error;
-  return hasil.signedUrl;
-}
-function tampilBukti(bukti, url) {
-  if (!adaFileBukti(bukti)) return `<p class="note">Pembayaran lama: hanya nama file yang tersimpan (${esc(bukti) || "-"}).</p>`;
-  if (!url) return `<p class="note">Bukti tidak bisa dibuka.</p>`;
-  if (bukaPdf(bukti)) return `<a class="btn soft" href="${esc(url)}" target="_blank" rel="noopener">Buka bukti (PDF) di tab baru</a>`;
-  return `<a href="${esc(url)}" target="_blank" rel="noopener" title="Buka ukuran penuh di tab baru">
-    <img src="${esc(url)}" alt="Bukti transfer" style="max-width:100%;max-height:360px;border-radius:8px;border:1px solid var(--line);display:block"></a>
-    <p class="note" style="margin-top:6px">Klik gambar untuk membuka ukuran penuh.</p>`;
-}
 
-const mahasiswaSaya = () => data.mahasiswa.find((m) => m.userId === data.profil.id);
-const tagihanMahasiswa = (mId) => data.tagihan.filter((t) => t.mahasiswaId === mId).sort((a, b) => a.ke - b.ke);
-const pembayaranTagihan = (tId) => data.pembayaran.filter((p) => p.tagihanId === tId);
+// Cek file sebelum diunggah. Mengembalikan pesan error, atau null kalau aman.
+function cekFile(file, wajib = false) {
+  if (!file || !file.name) return wajib ? "Lampirkan bukti (foto atau PDF)." : null;
+  if (!TIPE_BUKTI.includes(file.type)) return "Format file harus JPG, PNG, WEBP, atau PDF.";
+  if (file.size > MAKS_BUKTI) return `Ukuran file ${(file.size / 1048576).toFixed(1)} MB. Maksimal 5 MB.`;
+  return null;
+}
+// Unggah ke folder (cicilan/, hpp/, lain/, pengeluaran/). Mengembalikan lokasi file.
+async function unggahBukti(file, folder) {
+  const ekstensi = (file.name.split(".").pop() || "jpg").toLowerCase();
+  const lokasi = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ekstensi}`;
+  const { error } = await sb.storage.from(BUCKET_BUKTI).upload(lokasi, file, { contentType: file.type });
+  if (error) throw error;
+  return lokasi;
+}
+async function hapusFile(lokasi) { if (lokasi) await sb.storage.from(BUCKET_BUKTI).remove([lokasi]); }
+
+const tombolBukti = (lokasi) => (lokasi
+  ? `<button class="btn sm soft" type="button" data-aksi="lihat-bukti" data-path="${esc(lokasi)}">Lihat</button>`
+  : `<span class="pill muted">Tanpa bukti</span>`);
 
 /* =========================================================
-   BAGIAN 4 — STATE TAMPILAN
+   BAGIAN 4 — STATE TAMPILAN & MENU
    ========================================================= */
 const state = {
-  memuat: true,         // sedang mengambil data pertama kali
+  memuat: true,
   halaman: null,
-  loginTab: "masuk",
-  modal: null,          // pop-up yang terbuka, contoh { jenis: "bayar", id: 12 }
-  sorot: null,          // id baris yang baru ditambah
-  filterVerif: "menunggu",
-  periodeOps: null,     // "YYYY-MM", diisi saat mulai
-  periodeLR: null,
-  proyeksi: { skema: "hcts", jumlah: 10, ops: 5000000 }
+  modal: null,              // pop-up terbuka, contoh { jenis: "ubah-hpp", id: 12 }
+  sorot: null,              // id baris yang baru ditambah (disorot sebentar)
+  detail: null,             // id mahasiswa yang sedang dibuka
+  tabDetail: "data",        // data | hpp | cicilan
+  tabTerima: "cicilan",     // cicilan | lain
+  periodeTerima: null,      // "YYYY-MM"
+  periodeOps: null,
+  tabKeluar: "operasional", // operasional | mahasiswa
+  pgMhs: null,              // mahasiswa yang dipilih di form pengeluaran mahasiswa
+  lr: { dari: null, sampai: null }
 };
 
-const MENU = {
-  mahasiswa: [["data-diri", "Data diri"], ["estimasi", "Estimasi biaya"], ["tagihan", "Tagihan & pembayaran"]],
-  admin: [["ringkasan", "Ringkasan"], ["mahasiswa", "Data mahasiswa"], ["verifikasi", "Verifikasi pembayaran"],
-          ["operasional", "Pengeluaran operasional"], ["hpp", "Komponen HPP"]],
-  owner: [["ringkasan", "Ringkasan"], ["laba-rugi", "Laba rugi"], ["proyeksi", "Proyeksi"], ["persetujuan", "Persetujuan biaya"],
-          ["mahasiswa", "Data mahasiswa"], ["verifikasi", "Verifikasi pembayaran"], ["operasional", "Pengeluaran operasional"],
-          ["hpp", "Komponen HPP"], ["pengguna", "Kelola pengguna"]]
-};
+const MENU_STAF = [["ringkasan", "Ringkasan"], ["mahasiswa", "Data mahasiswa"], ["penerimaan", "Penerimaan kas"],
+                   ["pengeluaran", "Pengeluaran"], ["kas", "Kas & saldo"], ["laba-rugi", "Laba rugi"], ["template", "Template HPP"]];
+const MENU = { admin: MENU_STAF, owner: [...MENU_STAF, ["pengguna", "Pengguna"]] };
 
 /* =========================================================
    BAGIAN 5 — HALAMAN
@@ -441,38 +503,32 @@ function viewKonfig() {
   </section></div>`;
 }
 
-function viewMemuat() {
-  return `<div class="auth"><p class="empty">Menghubungkan ke database...</p></div>`;
-}
+const viewMemuat = () => `<div class="auth"><p class="empty">Menghubungkan ke database...</p></div>`;
 
 function viewLogin() {
-  const masuk = state.loginTab === "masuk";
-  return `
-  <div class="auth"><div class="auth-box" style="max-width:440px;grid-template-columns:1fr">
-    <section class="panel">
-      <h1 style="font-size:22px">Portal Magang Taiwan</h1>
-      <p class="lead" style="margin-bottom:16px">Program magang hospitality: pelatihan HCTS, lalu penempatan kerja di Taiwan.</p>
-      <div class="tabs" role="group" aria-label="Masuk atau daftar">
-        <button type="button" data-aksi="tab-login" data-tab="masuk" aria-pressed="${masuk}">Masuk</button>
-        <button type="button" data-aksi="tab-login" data-tab="daftar" aria-pressed="${!masuk}">Daftar</button>
-      </div>
-      ${masuk ? `
-      <form data-form="masuk" class="stack" novalidate>
-        <label class="field"><span>Email${W}</span><input type="email" name="email" id="login-email" autocomplete="username"></label>
-        <label class="field"><span>Password${W}</span><input type="password" name="password" id="login-password" autocomplete="current-password"></label>
-        <button class="btn primary" type="submit">Masuk</button>
-        <p class="form-error" data-error></p>
-      </form>` : `
-      <form data-form="daftar" class="stack" novalidate>
-        <label class="field"><span>Nama lengkap${W}</span><input type="text" name="nama" id="daftar-nama" autocomplete="name"></label>
-        <label class="field"><span>Email${W}</span><input type="email" name="email" id="daftar-email" autocomplete="email"></label>
-        <label class="field"><span>Password (minimal 6 karakter)${W}</span><input type="password" name="password" id="daftar-password" autocomplete="new-password"></label>
-        <button class="btn primary" type="submit">Daftar</button>
-        <p class="form-error" data-error></p>
-        <p class="note">Setiap pendaftar otomatis terdaftar sebagai mahasiswa dan langsung mendapat nomor register.</p>
-      </form>`}
-    </section>
-  </div></div>`;
+  return `<div class="auth"><section class="panel" style="width:100%;max-width:420px">
+    <h1 style="font-size:22px">Portal Magang Taiwan</h1>
+    <p class="lead" style="margin-bottom:16px">Khusus admin HCTS dan product owner.</p>
+    <form data-form="masuk" class="stack" novalidate>
+      <label class="field"><span>Email${W}</span><input type="email" name="email" id="login-email" autocomplete="username"></label>
+      <label class="field"><span>Password${W}</span><input type="password" name="password" id="login-password" autocomplete="current-password"></label>
+      <button class="btn primary" type="submit">Masuk</button>
+      <p class="form-error" data-error></p>
+      <p class="note">Belum punya akun? Akun dibuat oleh product owner.</p>
+    </form>
+  </section></div>`;
+}
+
+function viewMenunggu() {
+  return `<div class="auth"><section class="panel" style="max-width:480px">
+    <h1 style="font-size:22px">Akun belum diberi akses</h1>
+    <p>Akun <strong>${esc(data.profil.email)}</strong> sudah terdaftar, tapi belum dijadikan admin.</p>
+    <p class="note">Minta product owner membuka menu <strong>Pengguna</strong> dan mengubah role akun ini menjadi Admin. Setelah itu klik Muat ulang.</p>
+    <div class="row" style="margin-top:14px">
+      <button class="btn primary" type="button" data-aksi="muat-ulang">Muat ulang</button>
+      <button class="btn" type="button" data-aksi="keluar">Keluar</button>
+    </div>
+  </section></div>`;
 }
 
 function viewLayout() {
@@ -486,7 +542,7 @@ function viewLayout() {
     <aside class="side">
       <div class="brand"><span class="logo">PM</span><span>Portal Magang Taiwan<small>Terhubung ke Supabase</small></span></div>
       <div class="who"><span class="avatar">${esc((u.nama || u.email).trim().charAt(0).toUpperCase())}</span>
-        <span><strong>${esc(u.nama)}</strong>${ROLE_LABEL[u.role]}</span></div>
+        <span><strong>${esc(u.nama || u.email)}</strong>${ROLE_LABEL[u.role]}</span></div>
       <nav class="menu" aria-label="Menu">
         ${menu.map(([k, l]) => `<button type="button" data-aksi="buka" data-halaman="${k}" ${k === state.halaman ? 'aria-current="page"' : ""}>${l}</button>`).join("")}
       </nav>
@@ -496,570 +552,708 @@ function viewLayout() {
       </div>
     </aside>
     <main class="main"><div class="main-inner">
-      <div><h1>${judul}</h1></div>
+      ${state.halaman === "mahasiswa" && state.detail ? "" : `<div><h1>${judul}</h1></div>`}
       ${isi}
     </div></main>
   </div>`;
 }
 
-/* ---------- Tabel tagihan (mahasiswa & admin) ---------- */
-function tabelTagihan(m, denganTombolBayar = false) {
-  const list = tagihanMahasiswa(m.id);
-  if (!list.length) return `<p class="empty">Tagihan dibuat setelah admin mengisi bulan mulai kerja.</p>`;
-  let total = 0, terbayar = 0, sisa = 0;
-  const baris = list.map((t) => {
-    const r = ringkasTagihan(t, pembayaranTagihan(t.id), bulanIni());
-    total += t.nominal; terbayar += r.terbayar; sisa += Math.max(r.sisa, 0);
-    const aksi = !denganTombolBayar ? "" : `<td>${r.bisaDibayar > 0
-      ? `<button class="btn sm primary" type="button" data-aksi="buka-modal" data-jenis="bayar" data-id="${t.id}">Bayar</button>`
-      : r.menunggu > 0 ? `<span style="font-size:12px;color:var(--muted)">Menunggu admin</span>` : ""}</td>`;
-    return `<tr><td class="mono">${t.ke}</td><td>${labelBulan(t.jatuhTempo)}</td><td class="num">${angka(t.nominal)}</td>
-      <td class="num">${angka(r.terbayar)}</td><td class="num">${r.menunggu ? angka(r.menunggu) : "-"}</td>
-      <td class="num">${angka(Math.max(r.sisa, 0))}</td><td>${pill(r.status, PILL_TAGIHAN[r.status])}</td>${aksi}</tr>`;
-  }).join("");
+const tile = (label, nilai, sub = "", kelas = "") =>
+  `<div class="tile"><div class="label">${label}</div><div class="value ${kelas}">${nilai}</div>${sub ? `<div class="sub">${sub}</div>` : ""}</div>`;
+
+/* ---------- Daftar cicilan yang perlu ditagih (dipakai di Ringkasan & Penerimaan) ---------- */
+function daftarTagihanTerbuka() {
+  const hari = hariIni();
+  return data.tagihan
+    .filter((t) => t.jatuh_tempo <= hari)
+    .map((t) => ({ t, r: ringkasTagihan(t, bayarTagihan(t.id), hari), m: cariMhs(t.mahasiswa_id) }))
+    .filter((x) => x.r.sisa > 0 && x.m)
+    .sort((a, b) => a.t.jatuh_tempo.localeCompare(b.t.jatuh_tempo));
+}
+function tabelTagihanTerbuka(list) {
+  if (!list.length) return `<p class="empty">Tidak ada cicilan jatuh tempo yang belum lunas.</p>`;
   return `<div class="table-scroll"><table>
-    <thead><tr><th>Ke</th><th>Jatuh tempo</th><th class="num">Tagihan (Rp)</th><th class="num">Terbayar</th><th class="num">Menunggu</th><th class="num">Sisa</th><th>Status</th>${denganTombolBayar ? "<th></th>" : ""}</tr></thead>
-    <tbody>${baris}</tbody>
-    <tfoot><tr><td></td><td>Total</td><td class="num">${angka(total)}</td><td class="num">${angka(terbayar)}</td><td></td><td class="num">${angka(sisa)}</td><td></td>${denganTombolBayar ? "<td></td>" : ""}</tr></tfoot>
-  </table></div>`;
+    <thead><tr><th>Mahasiswa</th><th>Cicilan</th><th>Jatuh tempo</th><th class="num">Sisa</th><th>Status</th><th></th></tr></thead>
+    <tbody>${list.map(({ t, r, m }) => `<tr>
+      <td><button class="btn-link" type="button" data-aksi="buka-mhs" data-id="${m.id}" data-tab="cicilan">${esc(m.nama)}</button></td>
+      <td>ke-${t.ke}</td><td>${labelBulan(t.jatuh_tempo.slice(0, 7))}</td>
+      <td class="num">${rp(r.sisa)}</td><td>${pill(r.status, PILL_TAGIHAN[r.status])}</td>
+      <td><button class="btn sm good" type="button" data-aksi="buka-modal" data-jenis="catat-cicilan" data-id="${t.id}">Catat bayar</button></td>
+    </tr>`).join("")}</tbody></table></div>`;
 }
 
-/* ---------- MAHASISWA: langkah-langkah ---------- */
-function langkahMahasiswa(m) {
-  const list = tagihanMahasiswa(m.id);
-  const langkah = [
-    ["Daftar akun", true],
-    ["Lengkapi data diri", !!skemaDari(m)],
-    ["Cek estimasi biaya", !!skemaDari(m)],
-    ["Pelatihan & penempatan", !!m.mulaiKerja],
-    ["Bayar cicilan", list.length > 0 && list.every((t) => ringkasTagihan(t, pembayaranTagihan(t.id), bulanIni()).sisa <= 0)]
-  ];
-  const sekarang = langkah.findIndex(([, selesai]) => !selesai);
-  return `<ol class="steps" aria-label="Langkah pendaftaran">${langkah.map(([nama, selesai], i) =>
-    `<li class="${selesai ? "done" : i === sekarang ? "now" : ""}" ${i === sekarang ? 'aria-current="step"' : ""}>
-      <span class="n">${selesai ? "✓" : i + 1}</span>${nama}</li>`).join("")}</ol>`;
-}
-
-const tanpaDataMahasiswa = () => `<section class="panel"><p class="empty">Data mahasiswa untuk akun ini tidak ditemukan. Hubungi admin.</p></section>`;
-
-/* ---------- MAHASISWA: Data diri ---------- */
-function viewDataDiri() {
-  const m = mahasiswaSaya();
-  if (!m) return tanpaDataMahasiswa();
-  const sk = skemaDari(m);
-  const terkunci = !!m.snapshot;
-  const pilihan = m.sudahMahasiswa === true ? "ya" : m.sudahMahasiswa === false ? "tidak" : "";
-  return `
-  ${langkahMahasiswa(m)}
-  ${sk && !terkunci ? `
-  <section class="panel next-step">
-    <div><strong>Data diri sudah lengkap.</strong><div style="font-size:13px;color:var(--muted)">Langkah berikutnya: cek rincian biaya untuk skema ${esc(data.skema[sk] ? data.skema[sk].nama : sk)}.</div></div>
-    <span class="spacer"></span>
-    <button class="btn primary" type="button" data-aksi="buka" data-halaman="estimasi">Lihat estimasi biaya</button>
-  </section>` : ""}
-  <section class="tiles">
-    <div class="tile"><div class="label">No. register</div><div class="value">${m.noRegister}</div><div class="sub">Terdaftar ${labelTgl(m.tanggalDaftar)}</div></div>
-    <div class="tile"><div class="label">Tahap saat ini</div><div class="value" style="font-family:var(--font-body);font-size:18px">${m.tahap}</div><div class="sub">Diperbarui oleh admin</div></div>
-    <div class="tile"><div class="label">Skema</div><div class="value" style="font-family:var(--font-body);font-size:18px">${sk && data.skema[sk] ? esc(data.skema[sk].nama) : "Belum ditentukan"}</div><div class="sub">Dari status kemahasiswaan</div></div>
-  </section>
-  <section class="panel">
-    <h2>Lengkapi data diri</h2>
-    <p class="hint">Status kemahasiswaan menentukan skema dan rincian biaya. Yang belum berstatus mahasiswa akan didaftarkan ke perguruan tinggi mitra.</p>
-    <p class="legend"><span class="wajib">*</span> wajib diisi</p>
-    <form data-form="data-diri" novalidate>
-      <div class="grid-form">
-        <label class="field"><span>Nama lengkap${W}</span><input type="text" name="nama" id="dd-nama" value="${esc(m.nama)}"></label>
-        <label class="field">No. HP / WhatsApp <input type="tel" name="hp" id="dd-hp" value="${esc(m.hp)}"></label>
-        <label class="field">Kota asal <input type="text" name="kota" id="dd-kota" value="${esc(m.kota)}"></label>
-        <label class="field"><span>Status kemahasiswaan${W}</span>
-          <select name="status" id="dd-status" data-ubah="status-mhs" ${terkunci ? "disabled" : ""}>
-            <option value="" ${pilihan === "" ? "selected" : ""}>Pilih status</option>
-            <option value="ya" ${pilihan === "ya" ? "selected" : ""}>Sudah terdaftar sebagai mahasiswa</option>
-            <option value="tidak" ${pilihan === "tidak" ? "selected" : ""}>Belum mahasiswa</option>
-          </select>
-        </label>
-        <label class="field">Nama kampus (wajib jika sudah mahasiswa) <input type="text" name="kampus" id="dd-kampus" value="${esc(m.kampus)}" ${terkunci || pilihan !== "ya" ? "disabled" : ""} placeholder="${pilihan === "ya" ? "" : "Pilih status dulu"}"></label>
-      </div>
-      ${terkunci ? `<p class="note" style="margin-top:12px">Status kemahasiswaan tidak bisa diubah karena tagihan sudah dibuat.</p>` : ""}
-      <div class="row" style="margin-top:14px"><button class="btn primary" type="submit">Simpan data diri</button></div>
-      <p class="form-error" data-error></p>
-    </form>
-  </section>`;
-}
-
-/* ---------- MAHASISWA: Estimasi biaya ---------- */
-function viewEstimasi() {
-  const m = mahasiswaSaya();
-  if (!m) return tanpaDataMahasiswa();
-  const sk = skemaDari(m);
-  if (!sk || !data.skema[sk]) return `${langkahMahasiswa(m)}<section class="panel"><p class="empty">Lengkapi status kemahasiswaan di menu Data diri untuk melihat estimasi biaya.</p>
-    <button class="btn soft" type="button" data-aksi="buka" data-halaman="data-diri">Buka Data diri</button></section>`;
-  const s = m.snapshot || data.skema[sk];
-  const t = hitungTotalHPP(s.komponen);
-  const total = s.cicilanNominal * s.cicilanBulan;
-  return `
-  ${langkahMahasiswa(m)}
-  <section class="panel">
-    <h2>Rincian biaya, skema ${esc(s.nama)}</h2>
-    <p class="hint">${m.snapshot ? "Angka ini sudah dikunci saat tagihan dibuat." : "Estimasi. Angka bisa berubah sampai tagihan dibuat."}</p>
-    <div class="table-scroll"><table>
-      <thead><tr><th>No</th><th>Keterangan</th><th class="num">Anggaran (Rp)</th><th>Waktu bayar</th></tr></thead>
-      <tbody>${s.komponen.map((k, i) => `<tr><td class="mono">${i + 1}</td><td>${esc(k.nama)}</td><td class="num">${angka(k.anggaran)}</td><td>${k.waktu === "muka" ? "Di muka" : "Kemudian"}</td></tr>`).join("")}</tbody>
-      <tfoot><tr><td></td><td>Total</td><td class="num">${angka(t.total)}</td><td></td></tr>
-        <tr><td></td><td>Dibayar di muka</td><td class="num">${angka(t.diMuka)}</td><td></td></tr>
-        <tr><td></td><td>Dibayar kemudian</td><td class="num">${angka(t.kemudian)}</td><td></td></tr></tfoot>
-    </table></div>
-  </section>
-  <section class="panel">
-    <h2>Rencana cicilan</h2>
-    <dl class="info-list">
-      <dt>Cicilan</dt><dd class="mono">${s.cicilanBulan} × ${rp(s.cicilanNominal)} = ${rp(total)}</dd>
-      <dt>Mulai bayar</dt><dd>${m.mulaiKerja ? `${labelBulan(tambahBulan(m.mulaiKerja, 1))} sampai ${labelBulan(tambahBulan(m.mulaiKerja, s.cicilanBulan))}` : "Sebulan setelah mulai bekerja di Taiwan"}</dd>
-    </dl>
-    <p class="note" style="margin-top:12px">${m.mulaiKerja ? "Jadwal cicilan sudah dibuat. Buka menu Tagihan & pembayaran untuk membayar." : "Langkah berikutnya: ikuti pelatihan HCTS. Admin akan mengisi bulan mulai kerja, lalu tagihan muncul otomatis di menu Tagihan & pembayaran."}</p>
-  </section>`;
-}
-
-/* ---------- MAHASISWA: Tagihan & pembayaran ---------- */
-function viewTagihan() {
-  const m = mahasiswaSaya();
-  if (!m) return tanpaDataMahasiswa();
-  const list = tagihanMahasiswa(m.id);
-  const bisaBayar = list.map((t) => ({ t, r: ringkasTagihan(t, pembayaranTagihan(t.id), bulanIni()) })).filter((x) => x.r.bisaDibayar > 0);
-  const berikut = bisaBayar[0];
-  const riwayat = data.pembayaran.filter((p) => p.mahasiswaId === m.id).sort((a, b) => b.id - a.id);
-  return `
-  ${langkahMahasiswa(m)}
-  ${berikut ? `
-  <section class="panel next-bill">
-    <div><div style="font-size:13px;color:var(--muted)">Tagihan berikutnya: cicilan ke-${berikut.t.ke} (${labelBulan(berikut.t.jatuhTempo)})</div>
-      <div class="big">${rp(berikut.r.bisaDibayar)}</div>
-      <div>${pill(berikut.r.status, PILL_TAGIHAN[berikut.r.status])}</div></div>
-    <span class="spacer"></span>
-    <button class="btn primary" type="button" data-aksi="buka-modal" data-jenis="bayar" data-id="${berikut.t.id}">Bayar sekarang</button>
-  </section>` : ""}
-  <section class="panel"><h2>Tagihan cicilan</h2>
-    <p class="hint">Status tiap cicilan: <strong>Lunas</strong>, <strong>Kurang bayar</strong> (masih ada sisa), <strong>Menunggu verifikasi</strong> (sedang dicek admin), atau <strong>Belum bayar</strong>. Setiap cicilan dihitung sendiri.</p>
-    ${tabelTagihan(m, true)}
-  </section>
-  ${list.length ? `
-  <section class="panel"><h2>Riwayat pembayaran</h2>
-    ${riwayat.length ? `<div class="table-scroll"><table>
-      <thead><tr><th>Tanggal</th><th>Tagihan</th><th class="num">Nominal (Rp)</th><th>Bukti</th><th>Status</th><th></th></tr></thead>
-      <tbody>${riwayat.map((p) => { const t = data.tagihan.find((x) => x.id === p.tagihanId);
-        return `<tr class="${state.sorot === p.id ? "sorot" : ""}"><td>${labelTgl(p.tanggal)}</td><td>Cicilan ke-${t ? t.ke : "?"}</td><td class="num">${angka(p.nominal)}</td>
-        <td>${adaFileBukti(p.bukti) ? `<button class="btn sm" type="button" data-aksi="lihat-bukti" data-id="${p.id}">Lihat</button>` : `<span class="mono" style="font-size:12px">${esc(p.bukti)}</span>`}</td>
-        <td>${pill(p.status, PILL_BAYAR[p.status])}${p.catatan ? `<div style="font-size:12px;color:var(--muted)">${esc(p.catatan)}</div>` : ""}</td>
-        <td>${p.status === "menunggu" ? `<button class="btn sm danger" type="button" data-aksi="batalkan-bayar" data-id="${p.id}">Batalkan</button>` : ""}</td></tr>`; }).join("")}</tbody>
-    </table></div>` : `<p class="empty">Belum ada pembayaran.</p>`}
-  </section>` : ""}`;
-}
-
-/* ---------- ADMIN & OWNER: Data mahasiswa ---------- */
-function viewMahasiswa() {
-  const list = data.mahasiswa;
-  return `
-  <section class="panel"><h2>Daftar mahasiswa</h2>
-    <p class="hint">Klik Kelola untuk mengubah tahap atau mengisi bulan mulai kerja (membuat tagihan).</p>
-    ${list.length ? `<div class="table-scroll"><table>
-      <thead><tr><th>No. register</th><th>Nama</th><th>Skema</th><th>Tahap</th><th>Mulai kerja</th><th class="num">Sisa tagihan (Rp)</th><th></th></tr></thead>
-      <tbody>${list.map((m) => {
-        const sk = skemaDari(m);
-        const sisa = tagihanMahasiswa(m.id).reduce((a, t) => a + Math.max(ringkasTagihan(t, pembayaranTagihan(t.id), bulanIni()).sisa, 0), 0);
-        return `<tr><td class="mono">${m.noRegister}</td><td>${esc(m.nama)}</td>
-          <td>${sk && data.skema[sk] ? esc(data.skema[sk].nama) : pill("Data belum lengkap", "warn")}</td><td>${m.tahap}</td>
-          <td>${m.mulaiKerja ? labelBulan(m.mulaiKerja) : "-"}</td><td class="num">${m.snapshot ? angka(sisa) : "-"}</td>
-          <td><button class="btn sm primary" type="button" data-aksi="buka-modal" data-jenis="kelola" data-id="${m.id}">Kelola</button></td></tr>`;
-      }).join("")}</tbody>
-    </table></div>` : `<p class="empty">Belum ada mahasiswa terdaftar.</p>`}
-  </section>`;
-}
-
-/* ---------- ADMIN & OWNER: Verifikasi pembayaran ---------- */
-function viewVerifikasi() {
-  const semua = state.filterVerif === "semua";
-  const list = data.pembayaran.filter((p) => semua || p.status === "menunggu").sort((a, b) => b.tanggal.localeCompare(a.tanggal));
-  return `
-  <section class="panel">
-    <div class="tabs" role="group" aria-label="Filter" style="max-width:340px">
-      <button type="button" data-aksi="filter-verif" data-filter="menunggu" aria-pressed="${!semua}">Menunggu verifikasi</button>
-      <button type="button" data-aksi="filter-verif" data-filter="semua" aria-pressed="${semua}">Semua</button>
-    </div>
-    <p class="hint" style="margin-top:0">Klik Periksa, cocokkan dengan mutasi rekening, lalu konfirmasi atau tolak.</p>
-    ${list.length ? `<div class="table-scroll"><table>
-      <thead><tr><th>Tanggal transfer</th><th>No. register</th><th>Nama</th><th>Tagihan</th><th class="num">Nominal (Rp)</th><th>Status</th><th></th></tr></thead>
-      <tbody>${list.map((p) => {
-        const m = data.mahasiswa.find((x) => x.id === p.mahasiswaId); const t = data.tagihan.find((x) => x.id === p.tagihanId);
-        return `<tr><td>${labelTgl(p.tanggal)}</td><td class="mono">${m ? m.noRegister : "-"}</td><td>${esc(m ? m.nama : "-")}</td><td>${t ? `Ke-${t.ke} (${labelBulan(t.jatuhTempo)})` : "-"}</td>
-          <td class="num">${angka(p.nominal)}</td><td>${pill(p.status, PILL_BAYAR[p.status])}</td>
-          <td>${p.status === "menunggu" ? `<button class="btn sm primary" type="button" data-aksi="periksa" data-id="${p.id}">Periksa</button>` : ""}</td></tr>`;
-      }).join("")}</tbody></table></div>` : `<p class="empty">Tidak ada pembayaran yang menunggu verifikasi.</p>`}
-  </section>`;
-}
-
-/* ---------- ADMIN & OWNER: Ringkasan ---------- */
+/* ---------- Ringkasan ---------- */
 function viewRingkasan() {
-  const bi = bulanIni();
-  const menunggu = data.pembayaran.filter((p) => p.status === "menunggu").length;
-  let tunggakan = 0;
-  for (const t of data.tagihan) if (t.jatuhTempo <= bi) tunggakan += Math.max(ringkasTagihan(t, pembayaranTagihan(t.id), bi).sisa, 0);
-  const opsBulanIni = data.pengeluaran.filter((x) => x.tanggal.startsWith(bi)).reduce((a, x) => a + x.nominal, 0);
-  const perTahap = TAHAP.map((t) => [t, data.mahasiswa.filter((m) => m.tahap === t).length]);
+  const aktif = data.mahasiswa.filter((m) => !["Selesai", "Berhenti"].includes(m.tahap));
+  let piutang = 0;
+  for (const m of data.mahasiswa) if (m.mulai_kerja) piutang += ringkasMhs(m).sisaPiutang;
+  const saldo = data.kas.reduce((a, k) => a + Number(k.saldo), 0);
+  const terbuka = daftarTagihanTerbuka();
+  const telat = terbuka.filter((x) => x.r.status !== "Jatuh tempo");
+  const lrBulan = data.lr.find((b) => b.periode.slice(0, 7) === bulanIni());
   return `
-  <section class="tiles">
-    <div class="tile"><div class="label">Mahasiswa terdaftar</div><div class="value">${data.mahasiswa.length}</div></div>
-    <div class="tile"><div class="label">Menunggu verifikasi</div><div class="value">${menunggu}</div>
-      <div class="sub"><button class="btn sm soft" type="button" data-aksi="buka" data-halaman="verifikasi" style="margin-top:4px">Lihat</button></div></div>
-    <div class="tile"><div class="label">Tunggakan sampai bulan ini</div><div class="value">${rp(tunggakan)}</div><div class="sub">Sisa tagihan yang sudah jatuh tempo</div></div>
-    <div class="tile"><div class="label">Pengeluaran ${labelBulan(bi)}</div><div class="value">${rp(opsBulanIni)}</div><div class="sub">Periode ${statusPeriode(bi) === "closed" ? "sudah ditutup" : "masih terbuka"}</div></div>
-  </section>
-  <section class="panel"><h2>Mahasiswa per tahap</h2>
-    <div class="table-scroll"><table><thead><tr><th>Tahap</th><th class="num">Jumlah</th></tr></thead>
-      <tbody>${perTahap.map(([t, n]) => `<tr><td>${t}</td><td class="num">${n}</td></tr>`).join("")}</tbody></table></div>
+    <div class="tiles">
+      ${tile("Mahasiswa aktif", angka(aktif.length), `${angka(data.mahasiswa.length)} total terdaftar`)}
+      ${tile("Sisa piutang cicilan", rp(piutang), "mahasiswa yang sudah mulai kerja")}
+      ${tile("Saldo semua kas", rp(saldo), `${data.kas.length} kas`, angkaKelas(saldo))}
+      ${tile("Cicilan terlambat", angka(telat.length), rp(telat.reduce((a, x) => a + x.r.sisa, 0)), telat.length ? "neg" : "")}
+      ${lrBulan ? tile(`Laba bersih ${labelBulan(bulanIni())}`, rp(lrBulan.laba_bersih), "basis kas", angkaKelas(lrBulan.laba_bersih)) : ""}
+    </div>
+    <section class="panel"><h2>Cicilan jatuh tempo & belum lunas</h2>${tabelTagihanTerbuka(terbuka)}</section>`;
+}
+
+/* ---------- Data mahasiswa: daftar ---------- */
+function viewMahasiswa() {
+  if (state.detail) {
+    const m = cariMhs(state.detail);
+    if (m) return viewDetailMahasiswa(m);
+    state.detail = null;
+  }
+  const baris = data.mahasiswa.map((m) => {
+    const r = ringkasMhs(m);
+    return `<tr class="${state.sorot === m.id ? "sorot" : ""}">
+      <td class="mono">${esc(m.no_register)}</td>
+      <td><button class="btn-link" type="button" data-aksi="buka-mhs" data-id="${m.id}">${esc(m.nama)}</button></td>
+      <td>${esc(namaSkema(m.skema_kode))}</td><td>${esc(m.perguruan_tinggi || "-")}</td><td>${pill(m.tahap, m.tahap === "Berhenti" ? "bad" : m.tahap === "Selesai" ? "good" : "")}</td>
+      <td class="num">${rp(r.invoice)}</td><td class="num">${rp(r.terbayar)}</td><td class="num">${rp(r.sisaPiutang)}</td>
+      <td class="num">${rp(r.hppDibayar)}</td>
+    </tr>`;
+  }).join("");
+  return `
+    <div class="row"><p class="lead" style="margin:0">Klik nama untuk melihat data diri, tabel HPP, dan cicilan.</p><span class="spacer"></span>
+      <button class="btn primary" type="button" data-aksi="buka-modal" data-jenis="tambah-mahasiswa">+ Tambah mahasiswa</button></div>
+    <section class="panel">
+      ${data.mahasiswa.length ? `<div class="table-scroll"><table>
+        <thead><tr><th>No. register</th><th>Nama</th><th>Skema</th><th>Perguruan tinggi</th><th>Tahap</th><th class="num">Invoice</th><th class="num">Terbayar</th><th class="num">Sisa piutang</th><th class="num">HPP dibayar</th></tr></thead>
+        <tbody>${baris}</tbody></table></div>` : `<p class="empty">Belum ada mahasiswa. Klik "+ Tambah mahasiswa".</p>`}
+    </section>`;
+}
+
+/* ---------- Data mahasiswa: detail ---------- */
+function viewDetailMahasiswa(m) {
+  const r = ringkasMhs(m);
+  const tab = state.tabDetail;
+  const tombolTab = (k, l) => `<button type="button" data-aksi="tab-detail" data-tab="${k}" aria-pressed="${tab === k}">${l}</button>`;
+  const isi = tab === "hpp" ? tabHPP(m, r) : tab === "cicilan" ? tabCicilan(m, r) : tabDataDiri(m);
+  return `
+    <div><button class="btn sm" type="button" data-aksi="kembali-daftar">‹ Kembali ke daftar</button></div>
+    <div class="row"><h1>${esc(m.nama)}</h1><span class="mono">${esc(m.no_register)}</span>
+      ${pill(namaSkema(m.skema_kode), "muted")} ${pill(m.tahap)}</div>
+    <div class="tiles">
+      ${tile("Invoice (piutang)", rp(r.invoice), `${rp(m.cicilan_nominal)} × ${m.cicilan_bulan} bulan`)}
+      ${tile("Sudah dibayar", rp(r.terbayar), `sisa ${rp(r.sisaPiutang)}`)}
+      ${tile("HPP simulasi", rp(r.hppSimulasi), `realisasi ${rp(r.hppRealisasi)}`)}
+      ${tile("HPP dibayar HCTS", rp(r.hppDibayar), `belum dibayar ${rp(r.hppBelumDibayar)}`)}
+      ${tile("HPP dibayar mahasiswa", rp(r.dibayarMhs), "terpisah dari invoice")}
+      ${tile("Estimasi laba", rp(r.labaRealisasi), `simulasi ${rp(r.labaSimulasi)}`, angkaKelas(r.labaRealisasi))}
+    </div>
+    <div class="tabs" role="group" aria-label="Bagian data mahasiswa" style="max-width:520px;margin:0">
+      ${tombolTab("data", "Data diri")}${tombolTab("hpp", "Tabel HPP")}${tombolTab("cicilan", "Cicilan & pembayaran")}
+    </div>
+    ${isi}`;
+}
+
+const isian = (label, nama, nilai, attr = "") =>
+  `<label class="field"><span>${label}</span><input name="${nama}" value="${esc(nilai)}" ${attr}></label>`;
+
+function tabDataDiri(m) {
+  const adaHppDibayar = hppMhs(m.id).some((h) => h.tanggal_bayar);
+  return `<form data-form="data-diri" data-id="${m.id}" class="stack" novalidate>
+    <section class="panel"><h2>Identitas</h2><div class="grid-form">
+      ${isian(`Nama lengkap${W}`, "nama", m.nama, 'id="dd-nama" autocomplete="off"')}
+      ${isian("NIK (16 digit)", "nik", m.nik, 'inputmode="numeric" maxlength="16"')}
+      ${isian("No. kartu keluarga (16 digit)", "no_kk", m.no_kk, 'inputmode="numeric" maxlength="16"')}
+      ${isian("Tempat lahir", "tempat_lahir", m.tempat_lahir)}
+      ${isian("Tanggal lahir", "tanggal_lahir", m.tanggal_lahir || "", 'type="date"')}
+      <label class="field"><span>Jenis kelamin</span><select name="jenis_kelamin">
+        <option value="" ${!m.jenis_kelamin ? "selected" : ""}>- pilih -</option>
+        <option value="L" ${m.jenis_kelamin === "L" ? "selected" : ""}>Laki-laki</option>
+        <option value="P" ${m.jenis_kelamin === "P" ? "selected" : ""}>Perempuan</option></select></label>
+      <label class="field"><span>Agama</span><input name="agama" value="${esc(m.agama)}" list="daftar-agama"></label>
+      ${isian("No. HP mahasiswa", "hp", m.hp, 'type="tel"')}
+      ${isian("Email mahasiswa", "email", m.email, 'type="email"')}
+    </div><datalist id="daftar-pt">${PERGURUAN_TINGGI.map((p) => `<option value="${p}">`).join("")}</datalist><datalist id="daftar-agama">${AGAMA.map((a) => `<option value="${a}">`).join("")}</datalist></section>
+    <section class="panel"><h2>Alamat</h2><div class="grid-form">
+      ${isian("Alamat (jalan, RT/RW)", "alamat", m.alamat)}
+      ${isian("Kelurahan/Desa", "kel_desa", m.kel_desa)}
+      ${isian("Kecamatan", "kecamatan", m.kecamatan)}
+      ${isian("Kota/Kabupaten", "kota", m.kota)}
+    </div></section>
+    <div class="cols-2">
+      <section class="panel"><h2>Pendidikan</h2><div class="grid-form">
+        <label class="field"><span>Input dari perguruan tinggi</span><input name="perguruan_tinggi" value="${esc(m.perguruan_tinggi || "")}" list="daftar-pt" placeholder="pilih atau ketik"></label>
+        ${isian("Asal sekolah", "asal_sekolah", m.asal_sekolah)}
+        ${isian("Nomor ijazah", "no_ijazah", m.no_ijazah)}
+      </div></section>
+      <section class="panel"><h2>Orang tua / wali</h2><div class="grid-form">
+        ${isian("Nama orang tua/wali", "nama_wali", m.nama_wali)}
+        ${isian("No. HP orang tua/wali", "hp_wali", m.hp_wali, 'type="tel"')}
+      </div></section>
+    </div>
+    <section class="panel"><h2>Program</h2><div class="grid-form">
+      ${isian("Tanggal daftar", "tanggal_daftar", m.tanggal_daftar, 'type="date"')}
+      <label class="field"><span>Skema</span><select name="skema_kode" ${adaHppDibayar ? "disabled" : ""}>
+        ${Object.values(data.skema).map((s) => `<option value="${s.kode}" ${s.kode === m.skema_kode ? "selected" : ""}>${esc(s.nama)}</option>`).join("")}</select></label>
+      <label class="field"><span>Tahap</span><select name="tahap">
+        ${TAHAP.map((t) => `<option ${t === m.tahap ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+      ${isian("Catatan", "catatan", m.catatan)}
+    </div>
+    <p class="hint" style="margin:10px 0 0">${adaHppDibayar ? "Skema terkunci karena sudah ada HPP yang dibayar." : "Mengganti skema akan mengisi ulang tabel HPP dan cicilan sesuai template skema baru."}</p></section>
+    <div class="row">
+      <button class="btn primary" type="submit">Simpan data diri</button>
+      <span class="spacer"></span>
+      <button class="btn danger" type="button" data-aksi="hapus-mahasiswa" data-id="${m.id}">Hapus mahasiswa</button>
+    </div>
+    <p class="form-error" data-error></p>
+  </form>`;
+}
+
+function tabHPP(m, r) {
+  const list = hppMhs(m.id);
+  // Isi satu sel pembayaran: nominal + "tanggal · kas" + tombol bukti, atau label "Belum"
+  const sel = (nominal, tgl, kasId, bukti) => (tgl
+    ? `<span class="mono">${angka(nominal)}</span><span class="formula">${labelTgl(tgl)} · ${esc(namaKas(kasId))}</span>${bukti ? `<div style="margin-top:4px">${tombolBukti(bukti)}</div>` : ""}`
+    : pill("Belum", "muted"));
+  const baris = list.map((h) => {
+    const nilai = h.realisasi ?? null;
+    const selisih = nilai === null ? null : nilai - h.simulasi;
+    const sudahDibayar = h.tanggal_bayar || h.tanggal_bayar_mhs;
+    return `<tr class="${state.sorot === h.id ? "sorot" : ""}">
+      <td>${esc(h.nama)}<span class="formula">${h.waktu === "muka" ? "Di muka" : "Dengan termin"}${h.catatan ? " · " + esc(h.catatan) : ""}</span></td>
+      <td class="num">${angka(h.simulasi)}</td>
+      <td class="num">${nilai === null ? "-" : angka(nilai)}</td>
+      <td class="num ${selisih > 0 ? "neg" : selisih < 0 ? "pos" : ""}">${selisih === null || selisih === 0 ? "-" : (selisih > 0 ? "+" : "") + angka(selisih)}</td>
+      <td>${sel(h.realisasi, h.tanggal_bayar, h.kas_id, h.bukti)}
+        <div style="margin-top:4px"><button class="btn sm ${h.tanggal_bayar ? "" : "good"}" type="button" data-aksi="buka-modal" data-jenis="ubah-hpp" data-id="${h.id}">${h.tanggal_bayar ? "Ubah" : "Catat"}</button></div></td>
+      <td>${sel(h.bayar_mhs, h.tanggal_bayar_mhs, h.kas_mhs_id, h.bukti_mhs)}
+        <div style="margin-top:4px"><button class="btn sm ${h.tanggal_bayar_mhs ? "" : "good"}" type="button" data-aksi="buka-modal" data-jenis="bayar-mhs" data-id="${h.id}">${h.tanggal_bayar_mhs ? "Ubah" : "Catat"}</button></div></td>
+      <td>${sudahDibayar ? "" : `<button class="btn-del" type="button" data-aksi="hapus-hpp" data-id="${h.id}" aria-label="Hapus komponen ${esc(h.nama)}">&times;</button>`}</td></tr>`;
+  }).join("");
+  return `<section class="panel">
+    <div class="row"><h2 style="margin:0">Tabel HPP ${esc(m.nama)}</h2><span class="spacer"></span>
+      <button class="btn soft" type="button" data-aksi="buka-modal" data-jenis="tambah-hpp" data-id="${m.id}">+ Tambah komponen</button></div>
+    <p class="hint" style="margin:8px 0 12px"><strong>Simulasi</strong> = modal dari template skema, tetap.
+      <strong>Realisasi</strong> = biaya sebenarnya, bisa diubah.
+      <strong>Dibayar HCTS</strong> = uang keluar dari kas perusahaan.
+      <strong>Dibayar mahasiswa</strong> = uang yang ditransfer mahasiswa untuk komponen ini (masuk kas, terpisah dari cicilan).</p>
+    ${list.length ? `<div class="table-scroll"><table>
+      <thead><tr><th>Komponen</th><th class="num">Simulasi</th><th class="num">Realisasi</th><th class="num">Selisih</th><th>Dibayar HCTS</th><th>Dibayar mahasiswa</th><th></th></tr></thead>
+      <tbody>${baris}</tbody>
+      <tfoot><tr><td>Total</td><td class="num">${angka(r.hppSimulasi)}</td><td class="num">${angka(r.hppRealisasi)}</td>
+        <td class="num ${r.hppRealisasi > r.hppSimulasi ? "neg" : ""}">${r.hppRealisasi === r.hppSimulasi ? "-" : (r.hppRealisasi > r.hppSimulasi ? "+" : "") + angka(r.hppRealisasi - r.hppSimulasi)}</td>
+        <td class="mono">${angka(r.hppDibayar)}</td><td class="mono">${angka(r.dibayarMhs)}</td><td></td></tr>
+        <tr><td colspan="7">Total realisasi memakai angka simulasi untuk komponen yang realisasinya belum diisi.</td></tr></tfoot>
+    </table></div>` : `<p class="empty">Belum ada komponen HPP.</p>`}
   </section>`;
 }
 
-/* ---------- ADMIN & OWNER: Pengeluaran operasional ---------- */
-function viewOperasional() {
-  const per = state.periodeOps;
-  const tertutup = statusPeriode(per) === "closed";
-  const info = data.periode[per];
-  const list = data.pengeluaran.filter((x) => x.tanggal.startsWith(per));
-  const total = list.reduce((a, x) => a + x.nominal, 0);
-  const [th, bl] = per.split("-").map(Number);
-  const akhirBulan = `${per}-${String(new Date(th, bl, 0).getDate()).padStart(2, "0")}`; // tanggal terakhir bulan itu
-  const tglAwal = hariIni().startsWith(per) ? hariIni() : per + "-01";
+function tabCicilan(m, r) {
+  const list = tagihanMhs(m.id);
+  const sudahBayar = terimaMhs(m.id).length > 0;
+  const hari = hariIni();
+  const jadwal = list.map((t) => {
+    const x = ringkasTagihan(t, bayarTagihan(t.id), hari);
+    return `<tr><td>ke-${t.ke}</td><td>${labelBulan(t.jatuh_tempo.slice(0, 7))}</td>
+      <td class="num">${angka(t.nominal)}</td><td class="num">${angka(x.terbayar)}</td><td class="num">${angka(x.sisa)}</td>
+      <td>${pill(x.status, PILL_TAGIHAN[x.status])}</td>
+      <td>${x.sisa > 0 ? `<button class="btn sm good" type="button" data-aksi="buka-modal" data-jenis="catat-cicilan" data-id="${t.id}">Catat bayar</button>` : ""}</td></tr>`;
+  }).join("");
+  const riwayat = terimaMhs(m.id).map((p) => {
+    const t = data.tagihan.find((x) => x.id === p.tagihan_id);
+    return `<tr class="${state.sorot === p.id ? "sorot" : ""}"><td>${labelTgl(p.tanggal)}</td><td>ke-${t ? t.ke : "?"}</td>
+      <td class="num">${angka(p.nominal)}</td><td>${esc(namaKas(p.kas_id))}</td><td>${tombolBukti(p.bukti)}</td>
+      <td>${tertutup(p.tanggal) ? pill("Periode ditutup", "muted") : `<button class="btn-del" type="button" data-aksi="hapus-penerimaan" data-id="${p.id}" aria-label="Hapus pembayaran">&times;</button>`}</td></tr>`;
+  }).join("");
   return `
-  <section class="panel">
-    <div class="row">
-      ${navPeriode(per, "geser-ops")}
-      <span class="spacer"></span>
-      ${tertutup ? pill(`Ditutup ${labelTgl(info.tanggal)} oleh ${namaUser(info.olehUserId)}`, "good") : pill("Terbuka, masih bisa ditambah", "warn")}
-    </div>
-  </section>
-  ${tertutup ? "" : `
-  <section class="panel"><h2>Catat pengeluaran</h2>
-    <p class="hint">Setelah product owner menyetujui dan menutup periode ini, data tidak bisa diubah lagi.</p>
-    <p class="legend"><span class="wajib">*</span> wajib diisi</p>
-    <form data-form="pengeluaran" novalidate>
+  <section class="panel"><h2>Pengaturan cicilan</h2>
+    <form data-form="cicilan" data-id="${m.id}" novalidate>
       <div class="grid-form">
-        <label class="field"><span>Tanggal${W}</span><input type="date" name="tanggal" id="ops-tanggal" min="${per}-01" max="${akhirBulan}" value="${tglAwal}"></label>
-        <label class="field"><span>Keterangan${W}</span><input type="text" name="keterangan" id="ops-keterangan" placeholder="contoh: Listrik"></label>
-        <label class="field"><span>Sumber kas${W}</span><select name="kas" id="ops-kas">${data.kasList.map((k) => `<option>${esc(k)}</option>`).join("")}</select></label>
-        <label class="field"><span>Nominal (Rp)${W}</span><input type="number" name="nominal" id="ops-nominal" min="1" step="1000"></label>
+        <label class="field">Cicilan per bulan (Rp)<input type="number" name="cicilan_nominal" min="1" step="100000" value="${m.cicilan_nominal}" ${sudahBayar ? "disabled" : ""}></label>
+        <label class="field">Berapa kali cicil<input type="number" name="cicilan_bulan" min="1" max="60" step="1" value="${m.cicilan_bulan}" ${sudahBayar ? "disabled" : ""}></label>
+        <label class="field">Mulai kerja (tanggal berapa pun di bulan itu)<input type="date" name="mulai_kerja" value="${m.mulai_kerja || ""}" ${sudahBayar ? "disabled" : ""}></label>
+        ${sudahBayar ? "" : `<button class="btn primary" type="submit">Simpan cicilan</button>`}
       </div>
-      <div class="row" style="margin-top:14px"><button class="btn primary" type="submit">+ Catat</button></div>
+      <p class="hint" style="margin:10px 0 0">${sudahBayar
+        ? "Terkunci karena sudah ada pembayaran cicilan. Hapus pembayarannya dulu kalau perlu mengubah."
+        : `Invoice = cicilan × berapa kali cicil. Skema ${esc(namaSkema(m.skema_kode))} defaultnya ${rp(data.skema[m.skema_kode]?.cicilan_nominal || 0)} × ${data.skema[m.skema_kode]?.cicilan_bulan || 0}. Cicilan ke-1 jatuh tempo sebulan setelah bulan mulai kerja.`}</p>
       <p class="form-error" data-error></p>
     </form>
-  </section>`}
-  <section class="panel"><h2>Pengeluaran ${labelBulan(per)}</h2>
+  </section>
+  <section class="panel"><h2>Jadwal cicilan</h2>
     ${list.length ? `<div class="table-scroll"><table>
-      <thead><tr><th>Tanggal</th><th>Keterangan</th><th>Kas</th><th>Dicatat oleh</th><th class="num">Nominal (Rp)</th>${tertutup ? "" : "<th></th>"}</tr></thead>
-      <tbody>${list.map((x) => `<tr class="${state.sorot === x.id ? "sorot" : ""}"><td>${labelTgl(x.tanggal)}</td><td>${esc(x.keterangan)}</td>
-        <td>${pill(x.kas, x.kas === data.kasList[0] ? "" : "good")}</td><td style="font-size:13px;color:var(--muted)">${esc(namaUser(x.olehUserId))}</td>
-        <td class="num">${angka(x.nominal)}</td>${tertutup ? "" : `<td><button class="btn-del" type="button" data-aksi="hapus-pengeluaran" data-id="${x.id}" aria-label="Hapus ${esc(x.keterangan)}">&times;</button></td>`}</tr>`).join("")}</tbody>
-      <tfoot><tr><td colspan="4">Total</td><td class="num">${angka(total)}</td>${tertutup ? "" : "<td></td>"}</tr>
-        ${data.kasList.map((k) => `<tr><td colspan="4">${esc(k)}</td><td class="num">${angka(list.filter((x) => x.kas === k).reduce((a, x) => a + x.nominal, 0))}</td>${tertutup ? "" : "<td></td>"}</tr>`).join("")}</tfoot>
-    </table></div>` : `<p class="empty">Belum ada pengeluaran di periode ini.</p>`}
+      <thead><tr><th>Cicilan</th><th>Jatuh tempo</th><th class="num">Nominal</th><th class="num">Terbayar</th><th class="num">Sisa</th><th>Status</th><th></th></tr></thead>
+      <tbody>${jadwal}</tbody>
+      <tfoot><tr><td colspan="2">Total</td><td class="num">${angka(r.invoice)}</td><td class="num">${angka(r.terbayar)}</td><td class="num">${angka(r.sisaPiutang)}</td><td colspan="2"></td></tr></tfoot>
+    </table></div>` : `<p class="empty">Jadwal dibuat setelah tanggal mulai kerja diisi.</p>`}
+  </section>
+  <section class="panel"><h2>Riwayat pembayaran</h2>
+    ${riwayat ? `<div class="table-scroll"><table>
+      <thead><tr><th>Tanggal</th><th>Cicilan</th><th class="num">Nominal</th><th>Masuk ke kas</th><th>Bukti</th><th></th></tr></thead>
+      <tbody>${riwayat}</tbody></table></div>` : `<p class="empty">Belum ada pembayaran.</p>`}
   </section>`;
 }
 
-/* ---------- ADMIN & OWNER: Komponen HPP ---------- */
-function barisHPP(k = { nama: "", anggaran: 0, waktu: "muka" }) {
+/* ---------- Penerimaan kas ---------- */
+function viewPenerimaan() {
+  const tab = state.tabTerima, ym = state.periodeTerima;
+  const tombolTab = (k, l) => `<button type="button" data-aksi="tab-terima" data-tab="${k}" aria-pressed="${tab === k}">${l}</button>`;
+  const bulan = data.penerimaan.filter((p) => p.jenis === tab && p.tanggal.startsWith(ym));
+  const total = bulan.reduce((a, p) => a + p.nominal, 0);
+  const tutup = data.periodeTutup.has(ym);
+  const baris = bulan.map((p) => {
+    const m = p.mahasiswa_id ? cariMhs(p.mahasiswa_id) : null;
+    const t = p.tagihan_id ? data.tagihan.find((x) => x.id === p.tagihan_id) : null;
+    return `<tr class="${state.sorot === p.id ? "sorot" : ""}"><td>${labelTgl(p.tanggal)}</td>
+      <td>${tab === "cicilan" ? `${m ? esc(m.nama) : "-"} <span class="formula">cicilan ke-${t ? t.ke : "?"}</span>` : esc(p.keterangan)}</td>
+      <td>${esc(namaKas(p.kas_id))}</td><td class="num">${angka(p.nominal)}</td><td>${tombolBukti(p.bukti)}</td>
+      <td>${tutup ? "" : `<button class="btn-del" type="button" data-aksi="hapus-penerimaan" data-id="${p.id}" aria-label="Hapus penerimaan">&times;</button>`}</td></tr>`;
+  }).join("");
+  const riwayat = `<section class="panel">
+      <div class="row"><h2 style="margin:0">Riwayat ${tab === "cicilan" ? "pembayaran cicilan" : "penerimaan lain"}</h2><span class="spacer"></span>${navPeriode(ym, "geser-terima")}</div>
+      ${tutup ? `<p class="hint" style="margin-top:8px">${pill("Periode ditutup", "muted")} Data bulan ini tidak bisa diubah.</p>` : ""}
+      ${bulan.length ? `<div class="table-scroll" style="margin-top:10px"><table>
+        <thead><tr><th>Tanggal</th><th>${tab === "cicilan" ? "Mahasiswa" : "Keterangan"}</th><th>Kas</th><th class="num">Nominal</th><th>Bukti</th><th></th></tr></thead>
+        <tbody>${baris}</tbody><tfoot><tr><td colspan="3">Total ${labelBulan(ym)}</td><td class="num">${angka(total)}</td><td colspan="2"></td></tr></tfoot>
+      </table></div>` : `<p class="empty" style="margin-top:10px">Belum ada penerimaan di ${labelBulan(ym)}.</p>`}
+    </section>`;
+
+  const atas = tab === "cicilan"
+    ? `<section class="panel"><h2>Cicilan yang perlu ditagih</h2>
+        <p class="hint">Cicilan yang sudah jatuh tempo dan belum lunas. Pembayaran juga bisa dicatat dari Data mahasiswa → Cicilan & pembayaran.</p>
+        ${tabelTagihanTerbuka(daftarTagihanTerbuka())}</section>`
+    : `<section class="panel"><h2>Catat penerimaan lain</h2>
+        <p class="hint">Untuk tambah dana ke kas operasional atau kas mahasiswa, misalnya setoran modal atau dana dari pihak lain. Tidak dihitung sebagai pendapatan di laba rugi.</p>
+        <form data-form="penerimaan-lain" novalidate><div class="grid-form">
+          <label class="field"><span>Tanggal${W}</span><input type="date" name="tanggal" value="${hariIni()}"></label>
+          <label class="field"><span>Masuk ke kas${W}</span><select name="kas_id">${opsiKas(kasAktif()[0]?.id)}</select></label>
+          <label class="field"><span>Nominal (Rp)${W}</span><input type="number" name="nominal" min="1" step="100000" placeholder="0"></label>
+          <label class="field"><span>Keterangan${W}</span><input name="keterangan" placeholder="contoh: Setoran modal"></label>
+          <label class="field"><span>Bukti (opsional)</span><input type="file" name="bukti" accept="image/jpeg,image/png,image/webp,application/pdf"></label>
+          <button class="btn primary" type="submit">Catat penerimaan</button>
+        </div><p class="form-error" data-error></p></form></section>`;
+  return `<div class="tabs" role="group" aria-label="Jenis penerimaan" style="max-width:420px;margin:0">
+      ${tombolTab("cicilan", "Pembayaran cicilan")}${tombolTab("lain", "Penerimaan lain")}</div>${atas}${riwayat}`;
+}
+
+/* ---------- Operasional ---------- */
+function opsTetapBulan(ym) {
+  const x = data.opsTetap.find((o) => o.berlaku_mulai.slice(0, 7) <= ym); // urut terbaru dulu
+  return x ? x.nominal : 0;
+}
+// Semua uang keluar dari kas di satu bulan: operasional tambahan + HPP dibayar HCTS
+function uangKeluarBulan(ym) {
+  const ops = data.pengeluaran.filter((x) => x.tanggal.startsWith(ym)).map((x) => ({
+    id: x.id, tgl: x.tanggal, kategori: "Operasional", ket: x.keterangan, kas: x.kas_id, n: x.nominal, bukti: x.bukti, jenis: "ops" }));
+  const mhs = data.hpp.filter((h) => h.tanggal_bayar && h.tanggal_bayar.startsWith(ym)).map((h) => ({
+    id: h.id, tgl: h.tanggal_bayar, kategori: "Mahasiswa", ket: `${h.nama} — ${cariMhs(h.mahasiswa_id)?.nama || ""}`,
+    kas: h.kas_id, n: h.realisasi, bukti: h.bukti, jenis: "mhs", mId: h.mahasiswa_id }));
+  return [...ops, ...mhs].sort((a, b) => a.tgl.localeCompare(b.tgl) || a.kategori.localeCompare(b.kategori));
+}
+
+function formKeluarOperasional(ym, tutup) {
+  return `<div class="cols-2">
+    <section class="panel"><h2>Biaya operasional tetap</h2>
+      <p class="hint">Angka tetap per bulan (diurus Pak Agus). Berlaku mulai bulan yang dipilih sampai ada angka baru, jadi laporan bulan sebelumnya tidak ikut berubah.</p>
+      <div class="table-scroll"><table>
+        <thead><tr><th>Berlaku mulai</th><th class="num">Per bulan</th><th></th></tr></thead>
+        <tbody>${data.opsTetap.map((o) => `<tr><td>${labelBulan(o.berlaku_mulai.slice(0, 7))}</td><td class="num">${angka(o.nominal)}</td>
+          <td><button class="btn-del" type="button" data-aksi="hapus-ops-tetap" data-periode="${o.berlaku_mulai}" aria-label="Hapus">&times;</button></td></tr>`).join("")
+          || `<tr><td colspan="3" class="empty">Belum ada angka tetap.</td></tr>`}</tbody></table></div>
+      <form data-form="ops-tetap" novalidate style="margin-top:12px"><div class="grid-form">
+        <label class="field"><span>Berlaku mulai${W}</span>${pilihBulan("mulai", bulanIni(), "Berlaku mulai")}</label>
+        <label class="field"><span>Nominal per bulan (Rp)${W}</span><input type="number" name="nominal" min="0" step="100000" value="5000000"></label>
+        <button class="btn primary" type="submit">Simpan angka tetap</button>
+      </div><p class="form-error" data-error></p></form>
+    </section>
+    <section class="panel"><h2>Catat pengeluaran operasional</h2>
+      <p class="hint">Pengeluaran yang <strong>tidak</strong> termasuk biaya mahasiswa, di luar angka tetap. Mengurangi saldo kas yang dipilih.</p>
+      ${tutup ? `<p class="empty">${labelBulan(ym)} sudah ditutup.</p>` : `
+      <form data-form="pengeluaran" novalidate><div class="grid-form">
+        <label class="field"><span>Tanggal${W}</span><input type="date" name="tanggal" value="${ym === bulanIni() ? hariIni() : ym + "-01"}"></label>
+        <label class="field"><span>Keterangan${W}</span><input name="keterangan" placeholder="contoh: Fotokopi dokumen"></label>
+        <label class="field"><span>Dari kas${W}</span><select name="kas_id">${opsiKas(kasAktif()[0]?.id)}</select></label>
+        <label class="field"><span>Nominal (Rp)${W}</span><input type="number" name="nominal" min="1" step="10000" placeholder="0"></label>
+        <label class="field"><span>Bukti (opsional)</span><input type="file" name="bukti" accept="image/jpeg,image/png,image/webp,application/pdf"></label>
+        <button class="btn primary" type="submit">Catat</button>
+      </div><p class="form-error" data-error></p></form>`}
+    </section>
+  </div>`;
+}
+
+function formKeluarMahasiswa() {
+  const mSel = state.pgMhs ? cariMhs(state.pgMhs) : null;
+  const pilihanMhs = data.mahasiswa.filter((m) => !["Selesai", "Berhenti"].includes(m.tahap) || m.id === state.pgMhs);
+  const komponen = mSel ? hppMhs(mSel.id).filter((h) => !h.tanggal_bayar) : [];
+  return `<section class="panel"><h2>Catat pengeluaran mahasiswa</h2>
+    <p class="hint">Biaya yang HCTS bayarkan untuk seorang mahasiswa (tiket pesawat, visa, sertifikasi, dll.). Tersimpan juga di Tabel HPP mahasiswa tersebut.</p>
+    <form data-form="keluar-mhs" novalidate><div class="grid-form">
+      <label class="field"><span>Mahasiswa${W}</span><select name="mahasiswa_id" data-ubah="pilih-mhs-keluar">
+        <option value="">- pilih mahasiswa -</option>
+        ${pilihanMhs.map((m) => `<option value="${m.id}" ${m.id === state.pgMhs ? "selected" : ""}>${esc(m.nama)} (${esc(m.no_register)})</option>`).join("")}</select></label>
+      <label class="field"><span>Kategori / komponen${W}</span><select name="hpp_id" ${mSel ? "" : "disabled"}>
+        ${mSel ? komponen.map((h) => `<option value="${h.id}">${esc(h.nama)} (simulasi ${angka(h.simulasi)})</option>`).join("") + `<option value="baru">Lainnya (komponen baru)…</option>`
+          : `<option>Pilih mahasiswa dulu</option>`}</select></label>
+      <label class="field"><span>Nama komponen baru</span><input name="nama_baru" placeholder="isi kalau memilih Lainnya" ${mSel ? "" : "disabled"}></label>
+      <label class="field"><span>Nominal / realisasi (Rp)${W}</span><input type="number" name="realisasi" min="0" step="100000" placeholder="0"></label>
+      <label class="field"><span>Tanggal bayar${W}</span><input type="date" name="tanggal_bayar" value="${hariIni()}"></label>
+      <label class="field"><span>Dari kas${W}</span><select name="kas_id">${opsiKas(kasAktif()[0]?.id)}</select></label>
+      <label class="field"><span>Bukti (opsional)</span><input type="file" name="bukti" accept="image/jpeg,image/png,image/webp,application/pdf"></label>
+      <button class="btn primary" type="submit">Catat</button>
+    </div>
+    ${mSel && !komponen.length ? `<p class="hint" style="margin:10px 0 0">Semua komponen HPP ${esc(mSel.nama)} sudah dibayar. Pilih "Lainnya" untuk biaya baru.</p>` : ""}
+    <p class="form-error" data-error></p></form>
+  </section>`;
+}
+
+function viewPengeluaran() {
+  const ym = state.periodeOps, tab = state.tabKeluar;
+  const tutup = data.periodeTutup.has(ym);
+  const list = uangKeluarBulan(ym);
+  const totOps = list.filter((x) => x.jenis === "ops").reduce((a, x) => a + x.n, 0);
+  const totMhs = list.filter((x) => x.jenis === "mhs").reduce((a, x) => a + x.n, 0);
+  const tetap = opsTetapBulan(ym);
+  const tombolTab = (k, l) => `<button type="button" data-aksi="tab-keluar" data-tab="${k}" aria-pressed="${tab === k}">${l}</button>`;
+  return `
+  <div class="tiles">
+    ${tile(`Operasional tetap ${labelBulan(ym)}`, rp(tetap), "angka tetap per bulan")}
+    ${tile("Operasional tambahan", rp(totOps), "dari kas")}
+    ${tile("Pengeluaran mahasiswa", rp(totMhs), "HPP dibayar HCTS, dari kas")}
+    ${tile("Total keluar dari kas", rp(totOps + totMhs), labelBulan(ym))}
+  </div>
+  <div class="tabs" role="group" aria-label="Kategori pengeluaran" style="max-width:420px;margin:0">
+    ${tombolTab("operasional", "Operasional")}${tombolTab("mahasiswa", "Mahasiswa")}</div>
+  ${tab === "mahasiswa" ? formKeluarMahasiswa() : formKeluarOperasional(ym, tutup)}
+  <section class="panel">
+    <div class="row"><h2 style="margin:0">Semua uang keluar</h2><span class="spacer"></span>${navPeriode(ym, "geser-ops")}</div>
+    ${tutup ? `<p class="hint" style="margin-top:8px">${pill("Periode ditutup", "muted")} Data bulan ini tidak bisa diubah.</p>` : ""}
+    ${list.length ? `<div class="table-scroll" style="margin-top:10px"><table>
+      <thead><tr><th>Tanggal</th><th>Kategori</th><th>Keterangan</th><th>Kas</th><th class="num">Nominal</th><th>Bukti</th><th></th></tr></thead>
+      <tbody>${list.map((x) => `<tr class="${state.sorot === x.id ? "sorot" : ""}"><td>${labelTgl(x.tgl)}</td>
+        <td>${pill(x.kategori, x.jenis === "mhs" ? "" : "muted")}</td><td>${esc(x.ket)}</td>
+        <td>${esc(namaKas(x.kas))}</td><td class="num">${angka(x.n)}</td><td>${tombolBukti(x.bukti)}</td>
+        <td>${x.jenis === "mhs"
+          ? `<button class="btn sm" type="button" data-aksi="buka-mhs" data-id="${x.mId}" data-tab="hpp">Buka</button>`
+          : tutup ? "" : `<button class="btn-del" type="button" data-aksi="hapus-pengeluaran" data-id="${x.id}" aria-label="Hapus pengeluaran">&times;</button>`}</td></tr>`).join("")}</tbody>
+      <tfoot><tr><td colspan="4">Total keluar dari kas</td><td class="num">${angka(totOps + totMhs)}</td><td colspan="2"></td></tr></tfoot></table></div>`
+      : `<p class="empty" style="margin-top:10px">Belum ada uang keluar di ${labelBulan(ym)}.</p>`}
+    <p class="hint" style="margin:10px 0 0">Operasional tetap (${rp(tetap)}) tidak dicatat di daftar ini karena tidak mengurangi saldo kas, tetapi tetap masuk laba rugi.
+      Pengeluaran mahasiswa diubah atau dibatalkan dari Tabel HPP (tombol Buka).</p>
+  </section>`;
+}
+
+/* ---------- Kas & saldo ---------- */
+function viewKas() {
+  const grup = Object.entries(JENIS_KAS).map(([j, label]) => {
+    const list = data.kas.filter((k) => k.jenis === j);
+    const total = list.reduce((a, k) => a + Number(k.saldo), 0);
+    return `<section class="panel"><h2>${label}</h2>
+      ${list.length ? `<div class="table-scroll"><table>
+        <thead><tr><th>Nama kas</th><th class="num">Saldo awal</th><th class="num">Masuk</th><th class="num">Keluar</th><th class="num">Saldo</th><th></th></tr></thead>
+        <tbody>${list.map((k) => `<tr class="${state.sorot === k.id ? "sorot" : ""}"><td>${esc(k.nama)} ${k.aktif ? "" : pill("Nonaktif", "muted")}</td>
+          <td class="num">${angka(k.saldo_awal)}</td><td class="num">${angka(k.masuk)}</td><td class="num">${angka(k.keluar)}</td>
+          <td class="num ${angkaKelas(k.saldo)}"><strong>${angka(k.saldo)}</strong></td>
+          <td style="white-space:nowrap"><button class="btn sm" type="button" data-aksi="buka-modal" data-jenis="riwayat-kas" data-id="${k.id}">Riwayat</button>
+            <button class="btn sm" type="button" data-aksi="buka-modal" data-jenis="ubah-kas" data-id="${k.id}">Ubah</button></td></tr>`).join("")}</tbody>
+        <tfoot><tr><td colspan="4">Total ${label.toLowerCase()}</td><td class="num ${angkaKelas(total)}">${angka(total)}</td><td></td></tr></tfoot>
+      </table></div>` : `<p class="empty">Belum ada ${label.toLowerCase()}.</p>`}</section>`;
+  }).join("");
+  return `<p class="note">Saldo = saldo awal + penerimaan − (HPP dibayar + pengeluaran tambahan). Bertambah otomatis setiap ada penerimaan;
+    untuk penyesuaian manual, catat di Penerimaan kas → Penerimaan lain, atau ubah saldo awal.</p>
+    ${grup}
+    <section class="panel"><h2>Tambah kas / sumber dana</h2>
+      <form data-form="tambah-kas" novalidate><div class="grid-form">
+        <label class="field"><span>Nama kas${W}</span><input name="nama" placeholder="contoh: Kas 3 atau Bank BCA"></label>
+        <label class="field"><span>Jenis</span><select name="jenis">${Object.entries(JENIS_KAS).map(([j, l]) => `<option value="${j}">${l}</option>`).join("")}</select></label>
+        <label class="field"><span>Saldo awal (Rp)</span><input type="number" name="saldo_awal" step="100000" value="0"></label>
+        <button class="btn primary" type="submit">Tambah kas</button>
+      </div><p class="form-error" data-error></p></form>
+    </section>`;
+}
+
+/* ---------- Laba rugi ---------- */
+function viewLabaRugi() {
+  const { dari, sampai } = state.lr;
+  const owner = data.profil.role === "owner";
+  const t = totalLabaRugi(data.lr);
+  const baris = (label, nilai, kelas = "", rumus = "") =>
+    `<tr class="${kelas}"><td>${label}${rumus ? `<span class="formula">${rumus}</span>` : ""}</td><td class="num ${angkaKelas(nilai)}">${rp(nilai)}</td></tr>`;
+  const perBulan = data.lr.map((b) => {
+    const ym = b.periode.slice(0, 7);
+    const bisaTutup = owner && !b.final && ym < bulanIni();
+    return `<tr><td>${labelBulan(ym)}</td><td class="num">${angka(b.pendapatan)}</td><td class="num">${angka(b.pembayaran_mhs)}</td><td class="num">${angka(b.hpp)}</td>
+      <td class="num">${angka(b.operasional_tetap)}</td><td class="num">${angka(b.operasional_lain)}</td>
+      <td class="num ${angkaKelas(b.laba_bersih)}"><strong>${angka(b.laba_bersih)}</strong></td><td class="num">${angka(b.penerimaan_lain)}</td>
+      <td>${b.final ? pill("Final", "good") : bisaTutup
+        ? `<button class="btn sm" type="button" data-aksi="tutup-periode" data-periode="${ym}">Setujui & tutup</button>` : pill("Terbuka", "muted")}</td></tr>`;
+  }).join("");
+  const preset = (k, l) => `<button class="btn sm soft" type="button" data-aksi="preset-lr" data-preset="${k}">${l}</button>`;
+  return `
+  <section class="panel"><h2>Pilih rentang</h2>
+    <form data-form="rentang-lr" novalidate><div class="row" style="align-items:end;gap:14px">
+      <label class="field"><span>Dari</span>${pilihBulan("dari", dari, "Dari")}</label>
+      <label class="field"><span>Sampai</span>${pilihBulan("sampai", sampai, "Sampai")}</label>
+      <button class="btn primary" type="submit">Tampilkan</button>
+    </div>
+    <div class="row" style="margin-top:10px">${preset("bulan", "Bulan ini")}${preset("3", "3 bulan terakhir")}${preset("tahun", "Tahun ini")}${preset("12", "12 bulan terakhir")}</div>
+    <p class="form-error" data-error></p></form>
+  </section>
+  ${data.lrError ? `<div class="flash err">${esc(data.lrError)}</div>` : `
+  <div class="cols-2">
+    <section class="panel"><h2>Laba rugi ${labelBulan(dari)}${dari !== sampai ? " – " + labelBulan(sampai) : ""}</h2>
+      <table class="pl"><tbody>
+        ${baris("Cicilan masuk", t.pendapatan, "indent", "menurut tanggal terima")}
+        ${baris("Pembayaran HPP oleh mahasiswa", t.pembayaran_mhs, "indent", "terpisah dari cicilan")}
+        ${baris("Total pendapatan", t.pendapatan + t.pembayaran_mhs, "subtotal")}
+        ${baris("HPP dibayar", -t.hpp, "indent", "realisasi, menurut tanggal bayar")}
+        ${baris("Laba kotor", t.laba_kotor, "subtotal")}
+        ${baris("Operasional tetap", -t.operasional_tetap, "indent")}
+        ${baris("Operasional tambahan", -t.operasional_lain, "indent")}
+        ${baris("Laba bersih", t.laba_bersih, "total")}
+      </tbody></table>
+    </section>
+    <section class="panel"><h2>Arus dana</h2>
+      <table class="pl"><tbody>
+        ${baris("Cicilan masuk", t.pendapatan, "indent")}
+        ${baris("Pembayaran HPP oleh mahasiswa", t.pembayaran_mhs, "indent")}
+        ${baris("Penerimaan lain (tambah dana)", t.penerimaan_lain, "indent")}
+        ${baris("Total dana masuk", t.danaMasuk, "subtotal")}
+        ${baris("HPP dibayar", -t.hpp, "indent")}
+        ${baris("Operasional (tetap + tambahan)", -(t.operasional_tetap + t.operasional_lain), "indent")}
+        ${baris("Total dana keluar", -t.danaKeluar, "subtotal")}
+        ${baris("Selisih dana", t.danaMasuk - t.danaKeluar, "total")}
+      </tbody></table>
+      <p class="note" style="margin-top:12px">HPP banyak dibayar <em>sebelum</em> mahasiswa berangkat, sedangkan cicilan baru masuk setelah mereka bekerja.
+        Selisih minus berarti dana dari penerimaan lain/modal dipakai untuk menalangi biaya tersebut.</p>
+    </section>
+  </div>
+  <section class="panel"><h2>Per bulan</h2>
+    <div class="table-scroll"><table>
+      <thead><tr><th>Bulan</th><th class="num">Cicilan</th><th class="num">Bayar mhs</th><th class="num">HPP</th><th class="num">Ops tetap</th><th class="num">Ops tambahan</th><th class="num">Laba bersih</th><th class="num">Dana lain</th><th>Status</th></tr></thead>
+      <tbody>${perBulan}</tbody>
+      <tfoot><tr><td>Total</td><td class="num">${angka(t.pendapatan)}</td><td class="num">${angka(t.pembayaran_mhs)}</td><td class="num">${angka(t.hpp)}</td><td class="num">${angka(t.operasional_tetap)}</td>
+        <td class="num">${angka(t.operasional_lain)}</td><td class="num ${angkaKelas(t.laba_bersih)}">${angka(t.laba_bersih)}</td><td class="num">${angka(t.penerimaan_lain)}</td><td></td></tr></tfoot>
+    </table></div>
+    <p class="hint" style="margin:10px 0 0">${owner ? "Bulan yang sudah lewat bisa disetujui & ditutup. Setelah ditutup, data uang di bulan itu tidak bisa diubah." : "Hanya product owner yang bisa menutup periode."}</p>
+  </section>`}`;
+}
+
+/* ---------- Template HPP per skema ---------- */
+function barisTemplate(k = { nama: "", anggaran: 0, waktu: "muka" }) {
   return `<tr><td><input type="text" name="nama" value="${esc(k.nama)}" aria-label="Keterangan" placeholder="Nama komponen"></td>
     <td><input type="number" name="anggaran" value="${k.anggaran}" min="0" step="100000" aria-label="Anggaran"></td>
-    <td><select name="waktu" aria-label="Waktu bayar"><option value="muka" ${k.waktu === "muka" ? "selected" : ""}>Di muka</option><option value="kemudian" ${k.waktu === "kemudian" ? "selected" : ""}>Kemudian</option></select></td>
+    <td><select name="waktu" aria-label="Waktu bayar"><option value="muka" ${k.waktu === "muka" ? "selected" : ""}>Di muka</option><option value="kemudian" ${k.waktu === "kemudian" ? "selected" : ""}>Dengan termin</option></select></td>
     <td><button class="btn-del" type="button" data-aksi="hapus-baris-hpp" aria-label="Hapus baris">&times;</button></td></tr>`;
 }
-function viewHPP() {
-  const formSkema = (kode) => {
-    const s = data.skema[kode];
-    if (!s) return "";
-    const t = hitungTotalHPP(s.komponen);
-    return `
-    <section class="panel"><h2>Skema ${esc(s.nama)}</h2>
-      <form data-form="hpp" data-skema="${kode}" novalidate>
+function viewTemplate() {
+  const form = (s) => {
+    const total = s.komponen.reduce((a, k) => a + k.anggaran, 0);
+    return `<section class="panel"><h2>Skema ${esc(s.nama)}</h2>
+      <form data-form="template" data-skema="${s.kode}" novalidate>
         <div class="table-scroll"><table>
           <thead><tr><th>Keterangan</th><th class="num" style="width:160px">Anggaran (Rp)</th><th style="width:140px">Waktu bayar</th><th style="width:36px"></th></tr></thead>
-          <tbody data-baris>${s.komponen.map((k) => barisHPP(k)).join("")}</tbody>
-          <tfoot><tr><td>Total tersimpan</td><td class="num">${angka(t.total)}</td><td colspan="2"></td></tr></tfoot>
+          <tbody data-baris>${s.komponen.map(barisTemplate).join("")}</tbody>
+          <tfoot><tr><td>Total tersimpan</td><td class="num">${angka(total)}</td><td colspan="2"></td></tr></tfoot>
         </table></div>
         <div class="grid-form" style="margin-top:14px">
-          <label class="field">Cicilan per bulan (Rp) <input type="number" name="cicilanNominal" id="hpp-${kode}-nominal" min="1" step="100000" value="${s.cicilanNominal}"></label>
-          <label class="field">Jumlah bulan cicilan <input type="number" name="cicilanBulan" id="hpp-${kode}-bulan" min="1" max="60" step="1" value="${s.cicilanBulan}"></label>
+          <label class="field">Cicilan default per bulan (Rp)<input type="number" name="cicilanNominal" min="1" step="100000" value="${s.cicilan_nominal}"></label>
+          <label class="field">Default berapa kali cicil<input type="number" name="cicilanBulan" min="1" max="60" step="1" value="${s.cicilan_bulan}"></label>
         </div>
         <div class="row" style="margin-top:14px">
           <button class="btn soft" type="button" data-aksi="tambah-baris-hpp">+ Tambah komponen</button>
           <button class="btn primary" type="submit">Simpan skema ${esc(s.nama)}</button>
         </div>
         <p class="form-error" data-error></p>
-      </form>
-    </section>`;
+      </form></section>`;
   };
-  return `<p class="note">Perubahan di sini hanya berlaku untuk tagihan yang dibuat setelahnya. Tagihan yang sudah ada tetap memakai angka saat dibuat.</p>
-    ${Object.keys(data.skema).sort().map(formSkema).join("")}`;
+  return `<p class="note">Template dipakai sebagai isian awal (simulasi) saat mahasiswa baru diinput. Mengubah template tidak mengubah tabel HPP mahasiswa yang sudah ada.</p>
+    ${Object.values(data.skema).map(form).join("")}`;
 }
 
-/* ---------- OWNER: Laba rugi ---------- */
-function viewLabaRugi() {
-  const per = state.periodeLR;
-  // Angka utama diambil dari view laba_rugi_bulanan di database
-  const lr = data.labaRugi[per] || { pendapatan: 0, hpp: 0, labaKotor: 0, biaya: 0, labaBersih: 0, final: false };
-  const final = statusPeriode(per) === "closed";
-  const bayar = data.pembayaran.filter((p) => p.status === "terverifikasi" && p.tanggal.startsWith(per));
-  const biayaList = data.pengeluaran.filter((x) => x.tanggal.startsWith(per));
-  const baris = (label, rumus, nilai, kelas = "") => `<tr class="${kelas}"><td>${label}<span class="formula">${rumus}</span></td><td class="num ${nilai < 0 ? "neg" : ""}">${rp(nilai)}</td></tr>`;
-  const bulanAda = Object.keys(data.labaRugi).sort().reverse();
-  return `
-  <section class="panel">
-    <div class="row">
-      ${navPeriode(per, "geser-lr")}
-      <span class="spacer"></span>
-      ${final ? pill("Final: biaya sudah disetujui", "good") : pill("Sementara: biaya belum disetujui", "warn")}
-    </div>
-  </section>
-  <div class="cols-2">
-    <section class="panel"><h2>Laba rugi ${labelBulan(per)}</h2>
-      <table class="pl"><tbody>
-        ${baris("1. Pendapatan", `${bayar.length} cicilan terverifikasi`, lr.pendapatan)}
-        ${baris("2. HPP", "porsi HPP dari setiap cicilan yang masuk", -lr.hpp, "indent")}
-        ${baris("Laba kotor", "Pendapatan &minus; HPP", lr.labaKotor, "subtotal")}
-        ${baris("3. Biaya operasional", `${biayaList.length} pengeluaran`, -lr.biaya, "indent")}
-        ${baris("Laba bersih", "Laba kotor &minus; Biaya operasional", lr.labaBersih, "total")}
-      </tbody></table>
-      <p class="note" style="margin-top:12px">Basis kas: pendapatan dihitung dari cicilan terverifikasi berdasarkan tanggal transfer. Porsi HPP per cicilan = cicilan × total HPP ÷ total cicilan mahasiswa itu.</p>
-    </section>
-    <section class="panel"><h2>Rincian</h2>
-      <h3 style="font-size:13px;color:var(--muted);margin:0 0 6px">Cicilan masuk</h3>
-      ${bayar.length ? `<table><tbody>${bayar.map((p) => { const m = data.mahasiswa.find((x) => x.id === p.mahasiswaId);
-        return `<tr><td>${labelTgl(p.tanggal)}</td><td>${esc(m ? m.nama : "-")}</td><td class="num">${angka(p.nominal)}</td></tr>`; }).join("")}</tbody></table>` : `<p class="empty">Tidak ada.</p>`}
-      <h3 style="font-size:13px;color:var(--muted);margin:14px 0 6px">Biaya per kas</h3>
-      <table><tbody>${data.kasList.map((k) => `<tr><td>${esc(k)}</td><td class="num">${angka(biayaList.filter((x) => x.kas === k).reduce((a, x) => a + x.nominal, 0))}</td></tr>`).join("")}</tbody></table>
-    </section>
-  </div>
-  <section class="panel"><h2>Per bulan</h2>
-    ${bulanAda.length ? `<div class="table-scroll"><table>
-      <thead><tr><th>Periode</th><th class="num">Pendapatan</th><th class="num">HPP</th><th class="num">Biaya operasional</th><th class="num">Laba bersih</th><th>Status</th></tr></thead>
-      <tbody>${bulanAda.map((b) => { const x = data.labaRugi[b];
-        return `<tr><td><button class="btn sm" type="button" data-aksi="pilih-periode-lr" data-periode="${b}">${labelBulan(b)}</button></td>
-          <td class="num">${angka(x.pendapatan)}</td><td class="num">${angka(x.hpp)}</td><td class="num">${angka(x.biaya)}</td>
-          <td class="num ${x.labaBersih < 0 ? "neg" : "pos"}">${angka(x.labaBersih)}</td><td>${x.final ? pill("Final", "good") : pill("Sementara", "warn")}</td></tr>`; }).join("")}</tbody>
-    </table></div>` : `<p class="empty">Belum ada pembayaran terverifikasi atau pengeluaran.</p>`}
-  </section>`;
-}
-
-/* ---------- OWNER: Proyeksi ---------- */
-function hitungProyeksi({ hppTotal, cicilanNominal, cicilanBulan, jumlahMahasiswa, biayaOpsPerBulan }) {
-  const totalCicilan = cicilanNominal * cicilanBulan;
-  const labaPerMahasiswa = totalCicilan - hppTotal;
-  const pendapatan = jumlahMahasiswa * totalCicilan;
-  const hpp = jumlahMahasiswa * hppTotal;
-  const labaKotor = pendapatan - hpp;
-  const biaya = biayaOpsPerBulan * cicilanBulan;
-  const titikImpas = labaPerMahasiswa > 0 ? Math.ceil(biaya / labaPerMahasiswa) : null;
-  return { totalCicilan, labaPerMahasiswa, pendapatan, hpp, labaKotor, biaya, labaBersih: labaKotor - biaya, titikImpas };
-}
-function viewProyeksi() {
-  const p = state.proyeksi;
-  const s = data.skema[p.skema];
-  if (!s) return `<section class="panel"><p class="empty">Skema belum tersedia.</p></section>`;
-  const hpp = hitungTotalHPP(s.komponen).total;
-  const r = hitungProyeksi({ hppTotal: hpp, cicilanNominal: s.cicilanNominal, cicilanBulan: s.cicilanBulan, jumlahMahasiswa: p.jumlah, biayaOpsPerBulan: p.ops });
-  const baris = (label, rumus, nilai, kelas = "") => `<tr class="${kelas}"><td>${label}<span class="formula">${rumus}</span></td><td class="num ${nilai < 0 ? "neg" : ""}">${rp(nilai)}</td></tr>`;
-  return `
-  <section class="panel">
-    <p class="hint" style="margin-top:0">Simulasi sebelum mahasiswa berangkat. Angka HPP dan cicilan diambil dari menu Komponen HPP.</p>
-    <div class="grid-form">
-      <label class="field">Skema <select id="pr-skema" data-ubah="proyeksi-skema">
-        ${Object.entries(data.skema).map(([k, v]) => `<option value="${k}" ${p.skema === k ? "selected" : ""}>${esc(v.nama)}</option>`).join("")}</select></label>
-      <label class="field">Jumlah mahasiswa <input type="number" id="pr-jumlah" data-ubah="proyeksi-jumlah" min="0" step="1" value="${p.jumlah}"></label>
-      <label class="field">Biaya operasional per bulan (Rp) <input type="number" id="pr-ops" data-ubah="proyeksi-ops" min="0" step="100000" value="${p.ops}"></label>
-    </div>
-  </section>
-  <section class="tiles">
-    <div class="tile"><div class="label">HPP per mahasiswa</div><div class="value">${rp(hpp)}</div></div>
-    <div class="tile"><div class="label">Total cicilan per mahasiswa</div><div class="value">${rp(r.totalCicilan)}</div></div>
-    <div class="tile"><div class="label">Laba per mahasiswa</div><div class="value">${rp(r.labaPerMahasiswa)}</div></div>
-    <div class="tile"><div class="label">Titik impas</div><div class="value">${r.titikImpas === null ? "-" : r.titikImpas + " mhs"}</div><div class="sub">minimal agar tidak rugi</div></div>
-  </section>
-  <section class="panel"><h2>Proyeksi ${p.jumlah} mahasiswa, ${s.cicilanBulan} bulan</h2>
-    <table class="pl"><tbody>
-      ${baris("1. Pendapatan", `${p.jumlah} × ${rp(r.totalCicilan)}`, r.pendapatan)}
-      ${baris("2. HPP", `${p.jumlah} × ${rp(hpp)}`, -r.hpp, "indent")}
-      ${baris("Laba kotor", "Pendapatan &minus; HPP", r.labaKotor, "subtotal")}
-      ${baris("3. Biaya operasional", `${rp(p.ops)} × ${s.cicilanBulan} bulan`, -r.biaya, "indent")}
-      ${baris("Laba bersih", "Laba kotor &minus; Biaya operasional", r.labaBersih, "total")}
-    </tbody></table>
-  </section>`;
-}
-
-/* ---------- OWNER: Persetujuan biaya ---------- */
-function viewPersetujuan() {
-  const periodeAda = [...new Set([...data.pengeluaran.map((x) => keBulan(x.tanggal)), ...Object.keys(data.periode)])].sort().reverse();
-  return `
-  <section class="panel">
-    <p class="hint" style="margin-top:0">Menyetujui periode berarti menutupnya (close date). Setelah ditutup, admin tidak bisa menambah atau menghapus pengeluaran di periode itu.</p>
-    ${periodeAda.length ? `<div class="table-scroll"><table>
-      <thead><tr><th>Periode</th><th class="num">Transaksi</th><th class="num">Total (Rp)</th><th>Status</th><th></th></tr></thead>
-      <tbody>${periodeAda.map((p) => {
-        const list = data.pengeluaran.filter((x) => x.tanggal.startsWith(p));
-        const tutup = statusPeriode(p) === "closed";
-        return `<tr><td>${labelBulan(p)}</td><td class="num">${list.length}</td><td class="num">${angka(list.reduce((a, x) => a + x.nominal, 0))}</td>
-          <td>${tutup ? pill("Ditutup " + labelTgl(data.periode[p].tanggal), "good") : pill("Terbuka", "warn")}</td>
-          <td><div class="row" style="flex-wrap:nowrap">
-            <button class="btn sm" type="button" data-aksi="lihat-periode" data-periode="${p}">Lihat</button>
-            ${tutup ? "" : `<button class="btn sm primary" type="button" data-aksi="buka-modal" data-jenis="tutup-periode" data-periode="${p}">Setujui & tutup</button>`}
-          </div></td></tr>`;
-      }).join("")}</tbody>
-    </table></div>` : `<p class="empty">Belum ada pengeluaran yang dicatat.</p>`}
-  </section>`;
-}
-
-/* ---------- OWNER: Kelola pengguna ---------- */
+/* ---------- Pengguna (owner) ---------- */
 function viewPengguna() {
-  const saya = data.profil.id;
-  return `
-  <section class="panel">
-    <p class="hint" style="margin-top:0">Semua yang mendaftar otomatis menjadi mahasiswa. Untuk menjadikan seseorang admin, minta dia daftar dengan emailnya, lalu ubah rolenya di sini.</p>
+  return `<section class="panel">
     <div class="table-scroll"><table>
-      <thead><tr><th>Nama</th><th>Email</th><th>Role</th></tr></thead>
-      <tbody>${data.users.map((x) => `<tr><td>${esc(x.nama)}</td><td class="mono">${esc(x.email)}</td>
-        <td style="width:210px"><select data-ubah="role" data-id="${x.id}" aria-label="Role ${esc(x.nama)}" ${x.id === saya ? "disabled" : ""}>
-          ${Object.entries(ROLE_LABEL).map(([k, l]) => `<option value="${k}" ${x.role === k ? "selected" : ""}>${l}</option>`).join("")}</select>
-          ${x.id === saya ? `<div style="font-size:12px;color:var(--muted)">Akun Anda sendiri</div>` : ""}</td></tr>`).join("")}</tbody>
-    </table></div>
-    <p class="note" style="margin-top:12px">Mengubah mahasiswa menjadi admin akan menghapus data mahasiswanya (jika belum punya tagihan). Mengubah kembali menjadi mahasiswa akan membuat no. register baru.</p>
+      <thead><tr><th>Email</th><th>Nama</th><th style="width:220px">Role</th></tr></thead>
+      <tbody>${data.users.map((u) => `<tr><td>${esc(u.email)}</td><td>${esc(u.nama)}</td><td>
+        ${u.id === data.profil.id ? `${ROLE_LABEL[u.role]} <span class="formula">(akunmu sendiri)</span>`
+          : `<select data-ubah="role" data-id="${u.id}" aria-label="Role ${esc(u.email)}">
+            ${Object.entries(ROLE_LABEL).map(([r, l]) => `<option value="${r}" ${r === u.role ? "selected" : ""}>${l}</option>`).join("")}</select>`}
+      </td></tr>`).join("")}</tbody></table></div>
+  </section>
+  <section class="panel"><h2>Menambah akun admin</h2>
+    <ol style="margin:0;padding-left:20px;display:grid;gap:4px">
+      <li>Buka Supabase → <strong>Authentication → Users → Add user → Create new user</strong>.</li>
+      <li>Isi email & password, centang <strong>Auto Confirm User</strong>, lalu Create.</li>
+      <li>Klik <strong>Muat ulang data</strong> di sini. Akun baru muncul sebagai "Menunggu akses"; ubah rolenya menjadi Admin.</li>
+    </ol>
   </section>`;
 }
 
-/* ---------- POP-UP ---------- */
+const HALAMAN = {
+  "ringkasan": viewRingkasan, "mahasiswa": viewMahasiswa, "penerimaan": viewPenerimaan, "pengeluaran": viewPengeluaran,
+  "kas": viewKas, "laba-rugi": viewLabaRugi, "template": viewTemplate, "pengguna": viewPengguna
+};
+
+/* =========================================================
+   BAGIAN 6 — POP-UP (MODAL)
+   ========================================================= */
 function kerangkaModal(judul, isi, lebar = false) {
   return `<div class="modal-backdrop" data-aksi="tutup-modal-latar">
-    <div class="modal ${lebar ? "wide" : ""}" role="dialog" aria-modal="true" aria-label="${esc(judul.replace(/<[^>]+>/g, ""))}">
-      <div class="modal-head"><h2>${judul}</h2><button class="x" type="button" data-aksi="tutup-modal" aria-label="Tutup">&times;</button></div>
+    <div class="modal ${lebar ? "wide" : ""}" role="dialog" aria-modal="true" aria-label="${esc(judul)}">
+      <div class="modal-head"><h2>${esc(judul)}</h2><button class="x" type="button" data-aksi="tutup-modal" aria-label="Tutup">&times;</button></div>
       ${isi}
     </div></div>`;
 }
+const kakiModal = (teksSimpan) => `<div class="modal-foot">
+  <p class="form-error" data-error style="flex:1;margin:0"></p>
+  <button class="btn" type="button" data-aksi="tutup-modal">Batal</button>
+  <button class="btn primary" type="submit">${teksSimpan}</button></div>`;
+const inputBukti = (adaLama) => `<label class="field"><span>Bukti ${adaLama ? "baru (opsional, menggantikan yang lama)" : "(opsional)"}</span>
+  <input type="file" name="bukti" accept="image/jpeg,image/png,image/webp,application/pdf"></label>
+  <p class="note" style="margin-top:-6px">Foto atau PDF, maksimal 5 MB.</p>`;
 
 function viewModal() {
   const md = state.modal;
-  if (md.jenis === "bayar") {
+  if (md.jenis === "tambah-mahasiswa") {
+    return kerangkaModal("Tambah mahasiswa", `<form data-form="tambah-mahasiswa" novalidate>
+      <div class="modal-body">
+        <label class="field"><span>Nama lengkap${W}</span><input name="nama" autocomplete="off"></label>
+        <label class="field"><span>Skema${W}</span><select name="skema_kode">
+          ${Object.values(data.skema).map((s) => `<option value="${s.kode}">${esc(s.nama)} (cicilan ${rp(s.cicilan_nominal)} × ${s.cicilan_bulan})</option>`).join("")}</select></label>
+        <div class="grid-form">
+          <label class="field"><span>Tanggal daftar</span><input type="date" name="tanggal_daftar" value="${hariIni()}"></label>
+          <label class="field"><span>No. HP</span><input type="tel" name="hp"></label>
+        </div>
+        <label class="field"><span>Input dari perguruan tinggi</span><input name="perguruan_tinggi" list="daftar-pt-baru" placeholder="pilih atau ketik">
+          <datalist id="daftar-pt-baru">${PERGURUAN_TINGGI.map((p) => `<option value="${p}">`).join("")}</datalist></label>
+        <p class="note">No. register, tabel HPP, dan cicilan dibuat otomatis dari template skema. Data diri lainnya diisi di halaman berikutnya.</p>
+      </div>${kakiModal("Simpan & lengkapi data")}</form>`);
+  }
+  if (md.jenis === "tambah-hpp") {
+    const m = cariMhs(md.id);
+    return kerangkaModal(`Tambah komponen HPP — ${m.nama}`, `<form data-form="tambah-hpp" data-id="${m.id}" novalidate>
+      <div class="modal-body">
+        <label class="field"><span>Nama komponen${W}</span><input name="nama" placeholder="contoh: Biaya legalisir"></label>
+        <div class="grid-form">
+          <label class="field"><span>Simulasi (Rp)${W}</span><input type="number" name="simulasi" min="0" step="100000" value="0"></label>
+          <label class="field"><span>Waktu bayar</span><select name="waktu"><option value="muka">Di muka</option><option value="kemudian">Dengan termin</option></select></label>
+        </div>
+        <p class="note">Angka simulasi tidak bisa diubah setelah disimpan. Biaya sebenarnya dicatat di kolom realisasi.</p>
+      </div>${kakiModal("Tambah komponen")}</form>`);
+  }
+  if (md.jenis === "bayar-mhs") {
+    const h = data.hpp.find((x) => x.id === md.id);
+    const m = cariMhs(h.mahasiswa_id);
+    const kunci = tertutup(h.tanggal_bayar_mhs);
+    const kasDefault = h.kas_mhs_id || (data.kas.find((k) => k.jenis === "mahasiswa" && k.aktif) || kasAktif()[0] || {}).id;
+    return kerangkaModal(`Pembayaran mahasiswa: ${h.nama}`, `<form data-form="bayar-mhs" data-id="${h.id}" novalidate>
+      <div class="modal-body">
+        <div class="summary-box"><dl class="info-list"><dt>Mahasiswa</dt><dd>${esc(m.nama)}</dd>
+          <dt>Simulasi</dt><dd class="mono">${rp(h.simulasi)}</dd>
+          <dt>Realisasi</dt><dd class="mono">${h.realisasi === null ? "-" : rp(h.realisasi)}</dd></dl></div>
+        ${kunci ? `<div class="flash err">Periode ${labelBulan(h.tanggal_bayar_mhs.slice(0, 7))} sudah ditutup, jadi pembayaran ini tidak bisa diubah.</div>` : ""}
+        <div class="grid-form">
+          <label class="field"><span>Nominal diterima (Rp)${W}</span><input type="number" name="bayar_mhs" min="1" step="100000" value="${h.bayar_mhs ?? h.realisasi ?? h.simulasi}"></label>
+          <label class="field"><span>Tanggal terima</span><input type="date" name="tanggal_bayar_mhs" value="${h.tanggal_bayar_mhs || hariIni()}"></label>
+        </div>
+        <label class="field"><span>Masuk ke kas${W}</span><select name="kas_mhs_id">${opsiKas(kasDefault)}</select></label>
+        ${h.bukti_mhs ? `<p class="note">Bukti tersimpan: ${tombolBukti(h.bukti_mhs)}</p>` : ""}
+        ${inputBukti(!!h.bukti_mhs)}
+        <p class="note">Uang ini terpisah dari cicilan (tidak mengurangi invoice). Kosongkan tanggal terima untuk membatalkan pembayaran.</p>
+      </div>${kunci ? `<div class="modal-foot"><button class="btn" type="button" data-aksi="tutup-modal">Tutup</button></div>` : kakiModal("Simpan")}</form>`);
+  }
+  if (md.jenis === "ubah-hpp") {
+    const h = data.hpp.find((x) => x.id === md.id);
+    const m = cariMhs(h.mahasiswa_id);
+    const kunci = tertutup(h.tanggal_bayar);
+    return kerangkaModal(`Dibayar HCTS: ${h.nama} — ${m.nama}`, `<form data-form="ubah-hpp" data-id="${h.id}" novalidate>
+      <div class="modal-body">
+        <div class="summary-box"><dl class="info-list"><dt>Simulasi (tetap)</dt><dd class="mono">${rp(h.simulasi)}</dd>
+          <dt>Waktu bayar</dt><dd>${h.waktu === "muka" ? "Di muka" : "Dengan termin"}</dd></dl></div>
+        ${kunci ? `<div class="flash err">Periode ${labelBulan(h.tanggal_bayar.slice(0, 7))} sudah ditutup, jadi pembayaran ini tidak bisa diubah.</div>` : ""}
+        <div class="grid-form">
+          <label class="field"><span>Realisasi (Rp)${W}</span><input type="number" name="realisasi" min="0" step="100000" value="${h.realisasi ?? h.simulasi}"></label>
+          <label class="field"><span>Tanggal bayar</span><input type="date" name="tanggal_bayar" value="${h.tanggal_bayar || hariIni()}"></label>
+        </div>
+        <label class="field"><span>Dibayar dari kas</span><select name="kas_id">${opsiKas(h.kas_id || kasAktif()[0]?.id)}</select></label>
+        ${h.bukti ? `<p class="note">Bukti tersimpan: ${tombolBukti(h.bukti)}</p>` : ""}
+        ${inputBukti(!!h.bukti)}
+        <label class="field"><span>Catatan</span><input name="catatan" value="${esc(h.catatan)}" placeholder="contoh: harga tiket naik"></label>
+        <p class="note">Kosongkan tanggal bayar kalau baru mengisi perkiraan realisasi (belum dibayar). Mengosongkan tanggal juga membatalkan pembayaran.</p>
+      </div>${kunci ? `<div class="modal-foot"><button class="btn" type="button" data-aksi="tutup-modal">Tutup</button></div>` : kakiModal("Simpan")}</form>`);
+  }
+  if (md.jenis === "catat-cicilan") {
     const t = data.tagihan.find((x) => x.id === md.id);
-    if (!t) return "";
-    const r = ringkasTagihan(t, pembayaranTagihan(t.id), bulanIni());
-    return kerangkaModal(`Bayar cicilan ke-${t.ke}`, `
-      <form data-form="bayar" novalidate>
-        <input type="hidden" name="tagihanId" value="${t.id}">
-        <div class="modal-body">
-          <dl class="info-list summary-box">
-            <dt>Jatuh tempo</dt><dd>${labelBulan(t.jatuhTempo)}</dd>
-            <dt>Tagihan</dt><dd class="mono">${rp(t.nominal)}</dd>
-            <dt>Sudah dibayar</dt><dd class="mono">${rp(r.terbayar)}</dd>
-            ${r.menunggu ? `<dt>Menunggu verifikasi</dt><dd class="mono">${rp(r.menunggu)}</dd>` : ""}
-            <dt><strong>Maksimal dibayar</strong></dt><dd class="mono"><strong>${rp(r.bisaDibayar)}</strong></dd>
-          </dl>
-          <p class="legend" style="margin:0"><span class="wajib">*</span> wajib diisi</p>
-          <label class="field"><span>Nominal transfer (Rp)${W}</span>
-            <input type="number" name="nominal" id="bayar-nominal" min="1" max="${r.bisaDibayar}" step="1000" value="${r.bisaDibayar}"></label>
-          <p class="note">Boleh bayar kurang dari sisa tagihan; sisanya tetap tercatat di cicilan ini. Bayar lebih tidak diperbolehkan.</p>
-          <label class="field"><span>Tanggal transfer${W}</span><input type="date" name="tanggal" id="bayar-tanggal" max="${hariIni()}" value="${hariIni()}"></label>
-          <label class="field"><span>Bukti mutasi rekening (foto atau PDF)${W}</span><input type="file" name="bukti" id="bayar-bukti" accept="image/jpeg,image/png,image/webp,application/pdf"></label>
-          <p class="note">Foto (JPG, PNG, WEBP) atau PDF, maksimal 5 MB. Hanya kamu dan admin yang bisa membuka file ini.</p>
-          <p class="form-error" data-error></p>
+    const m = cariMhs(t.mahasiswa_id);
+    const r = ringkasTagihan(t, bayarTagihan(t.id), hariIni());
+    const kasDefault = (data.kas.find((k) => k.jenis === "mahasiswa" && k.aktif) || kasAktif()[0] || {}).id;
+    return kerangkaModal(`Catat pembayaran cicilan`, `<form data-form="catat-cicilan" data-id="${t.id}" novalidate>
+      <div class="modal-body">
+        <div class="summary-box"><dl class="info-list">
+          <dt>Mahasiswa</dt><dd>${esc(m.nama)} <span class="mono">${esc(m.no_register)}</span></dd>
+          <dt>Cicilan</dt><dd>ke-${t.ke} dari ${m.cicilan_bulan}, jatuh tempo ${labelBulan(t.jatuh_tempo.slice(0, 7))}</dd>
+          <dt>Nominal</dt><dd class="mono">${rp(t.nominal)}</dd>
+          <dt>Sisa</dt><dd class="mono"><strong>${rp(r.sisa)}</strong></dd></dl></div>
+        <div class="grid-form">
+          <label class="field"><span>Nominal diterima (Rp)${W}</span><input type="number" name="nominal" min="1" max="${r.sisa}" step="100000" value="${r.sisa}"></label>
+          <label class="field"><span>Tanggal terima${W}</span><input type="date" name="tanggal" value="${hariIni()}"></label>
         </div>
-        <div class="modal-foot"><button class="btn" type="button" data-aksi="tutup-modal">Batal</button>
-          <button class="btn primary" type="submit">Kirim bukti pembayaran</button></div>
-      </form>`);
+        <label class="field"><span>Masuk ke kas${W}</span><select name="kas_id">${opsiKas(kasDefault)}</select></label>
+        ${inputBukti(false)}
+      </div>${kakiModal("Simpan pembayaran")}</form>`);
   }
-  if (md.jenis === "verifikasi") {
-    const p = data.pembayaran.find((x) => x.id === md.id);
-    if (!p) return "";
-    const m = data.mahasiswa.find((x) => x.id === p.mahasiswaId); const t = data.tagihan.find((x) => x.id === p.tagihanId);
-    const r = ringkasTagihan(t, pembayaranTagihan(t.id), bulanIni());
-    return kerangkaModal("Periksa pembayaran", `
-      <form data-form="verifikasi" data-id="${p.id}" data-tanpa-enter novalidate>
-        <div class="modal-body">
-          <dl class="info-list summary-box">
-            <dt>Mahasiswa</dt><dd>${esc(m.nama)} <span class="mono" style="color:var(--muted)">${m.noRegister}</span></dd>
-            <dt>Tagihan</dt><dd>Cicilan ke-${t.ke} (${labelBulan(t.jatuhTempo)}), ${rp(t.nominal)}</dd>
-            <dt>Sudah dibayar</dt><dd class="mono">${rp(r.terbayar)}</dd>
-            <dt>Tanggal transfer</dt><dd>${labelTgl(p.tanggal)}</dd>
-            <dt><strong>Nominal</strong></dt><dd class="mono"><strong>${rp(p.nominal)}</strong></dd>
-          </dl>
-          <div><div style="font-size:13px;color:var(--muted);margin-bottom:6px">Bukti transfer</div>${tampilBukti(p.bukti, md.url)}</div>
-          ${p.nominal < r.sisa ? `<p class="note">Nominal kurang ${rp(r.sisa - p.nominal)} dari sisa tagihan. Kalau dikonfirmasi, kekurangannya tetap tercatat sebagai utang cicilan ini.</p>` : ""}
-          <label class="field">Alasan (diisi kalau menolak) <input type="text" name="alasan" id="verif-alasan" placeholder="contoh: nominal tidak ada di mutasi"></label>
-          <p class="form-error" data-error></p>
+  if (md.jenis === "ubah-kas") {
+    const k = cariKas(md.id);
+    return kerangkaModal(`Ubah ${k.nama}`, `<form data-form="ubah-kas" data-id="${k.id}" novalidate>
+      <div class="modal-body">
+        <label class="field"><span>Nama kas${W}</span><input name="nama" value="${esc(k.nama)}"></label>
+        <div class="grid-form">
+          <label class="field"><span>Jenis</span><select name="jenis">${Object.entries(JENIS_KAS).map(([j, l]) => `<option value="${j}" ${j === k.jenis ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+          <label class="field"><span>Saldo awal (Rp)</span><input type="number" name="saldo_awal" step="100000" value="${k.saldo_awal}"></label>
         </div>
-        <div class="modal-foot">
-          <button class="btn danger" type="submit" name="hasil" value="ditolak">Tolak</button>
-          <button class="btn primary" type="submit" name="hasil" value="terverifikasi">Konfirmasi pembayaran</button>
-        </div>
-      </form>`);
+        <label class="row" style="gap:8px;font-size:14px"><input type="checkbox" name="aktif" ${k.aktif ? "checked" : ""} style="width:auto"> Aktif (muncul di pilihan kas)</label>
+        <p class="note">Saldo sekarang ${rp(k.saldo)}. Mengubah saldo awal langsung mengubah saldo akhir.</p>
+      </div>
+      <div class="modal-foot">
+        <button class="btn danger" type="button" data-aksi="hapus-kas" data-id="${k.id}">Hapus kas</button>
+        <p class="form-error" data-error style="flex:1;margin:0"></p>
+        <button class="btn" type="button" data-aksi="tutup-modal">Batal</button>
+        <button class="btn primary" type="submit">Simpan</button>
+      </div></form>`);
   }
-  if (md.jenis === "kelola") {
-    const m = data.mahasiswa.find((x) => x.id === md.id);
-    if (!m) return "";
-    const sk = skemaDari(m);
-    const user = data.users.find((x) => x.id === m.userId);
-    return kerangkaModal(`${esc(m.nama)} <span class="mono" style="color:var(--muted);font-weight:400;font-size:14px">${m.noRegister}</span>`, `
-      <form data-form="kelola-mahasiswa" data-id="${m.id}" novalidate>
-        <div class="modal-body">
-          <div class="cols-2">
-            <dl class="info-list">
-              <dt>Email</dt><dd class="mono">${esc(user ? user.email : "-")}</dd>
-              <dt>No. HP</dt><dd>${esc(m.hp) || "-"}</dd>
-              <dt>Kota</dt><dd>${esc(m.kota) || "-"}</dd>
-              <dt>Status</dt><dd>${m.sudahMahasiswa === true ? `Mahasiswa ${esc(m.kampus)}` : m.sudahMahasiswa === false ? "Belum mahasiswa (didaftarkan ke PT mitra)" : "Belum diisi"}</dd>
-              <dt>Skema</dt><dd>${sk && data.skema[sk] ? esc(data.skema[sk].nama) : "-"}</dd>
-            </dl>
-            <div class="stack">
-              <label class="field">Tahap
-                <select name="tahap" id="kelola-tahap">${TAHAP.map((t) => `<option ${t === m.tahap ? "selected" : ""}>${t}</option>`).join("")}</select></label>
-              <label class="field">Bulan mulai kerja di Taiwan
-                <input type="date" name="mulaiKerja" id="kelola-mulai" value="${m.mulaiKerja ? m.mulaiKerja + "-01" : ""}"></label>
-              <p class="note">Mengisi bulan mulai kerja akan membuat jadwal tagihan. Rincian biaya saat itu ikut dikunci.</p>
-            </div>
-          </div>
-          <p class="form-error" data-error></p>
-          <div><h2 style="font-size:15px;margin:4px 0 8px">Tagihan</h2>${tabelTagihan(m)}</div>
-        </div>
-        <div class="modal-foot"><button class="btn" type="button" data-aksi="tutup-modal">Tutup</button>
-          <button class="btn primary" type="submit">${m.snapshot ? "Simpan perubahan" : "Simpan & buat tagihan"}</button></div>
-      </form>`, true);
+  if (md.jenis === "riwayat-kas") {
+    const k = cariKas(md.id);
+    const mutasi = [
+      ...data.penerimaan.filter((p) => p.kas_id === k.id).map((p) => ({
+        tgl: p.tanggal, ket: p.jenis === "cicilan" ? `Cicilan ${cariMhs(p.mahasiswa_id)?.nama || ""}` : p.keterangan, n: p.nominal })),
+      ...data.hpp.filter((h) => h.kas_mhs_id === k.id && h.tanggal_bayar_mhs).map((h) => ({
+        tgl: h.tanggal_bayar_mhs, ket: `Mahasiswa bayar ${h.nama} — ${cariMhs(h.mahasiswa_id)?.nama || ""}`, n: h.bayar_mhs })),
+      ...data.hpp.filter((h) => h.kas_id === k.id && h.tanggal_bayar).map((h) => ({
+        tgl: h.tanggal_bayar, ket: `HPP ${h.nama} — ${cariMhs(h.mahasiswa_id)?.nama || ""}`, n: -h.realisasi })),
+      ...data.pengeluaran.filter((e) => e.kas_id === k.id).map((e) => ({ tgl: e.tanggal, ket: e.keterangan, n: -e.nominal }))
+    ].sort((a, b) => a.tgl.localeCompare(b.tgl));
+    let saldo = Number(k.saldo_awal);
+    const baris = mutasi.map((x) => { saldo += x.n; return `<tr><td>${labelTgl(x.tgl)}</td><td>${esc(x.ket)}</td>
+      <td class="num pos">${x.n > 0 ? angka(x.n) : ""}</td><td class="num neg">${x.n < 0 ? angka(-x.n) : ""}</td><td class="num ${angkaKelas(saldo)}">${angka(saldo)}</td></tr>`; }).join("");
+    return kerangkaModal(`Riwayat ${k.nama}`, `<div class="modal-body"><div class="table-scroll"><table>
+      <thead><tr><th>Tanggal</th><th>Keterangan</th><th class="num">Masuk</th><th class="num">Keluar</th><th class="num">Saldo</th></tr></thead>
+      <tbody><tr><td></td><td>Saldo awal</td><td></td><td></td><td class="num">${angka(k.saldo_awal)}</td></tr>${baris}</tbody></table></div></div>
+      <div class="modal-foot"><button class="btn" type="button" data-aksi="tutup-modal">Tutup</button></div>`, true);
   }
   if (md.jenis === "bukti") {
-    const p = data.pembayaran.find((x) => x.id === md.id);
-    if (!p) return "";
-    return kerangkaModal("Bukti transfer", `
-      <div class="modal-body">
-        <dl class="info-list summary-box"><dt>Tanggal</dt><dd>${labelTgl(p.tanggal)}</dd><dt>Nominal</dt><dd class="mono">${rp(p.nominal)}</dd><dt>File</dt><dd class="mono">${esc(namaFileBukti(p.bukti))}</dd></dl>
-        ${tampilBukti(p.bukti, md.url)}
-      </div>
+    const pdf = /\.pdf$/i.test(md.path);
+    const isi = !md.url ? `<p class="note">Bukti tidak bisa dibuka.</p>`
+      : pdf ? `<a class="btn soft" href="${esc(md.url)}" target="_blank" rel="noopener">Buka bukti (PDF) di tab baru</a>`
+      : `<a href="${esc(md.url)}" target="_blank" rel="noopener" title="Buka ukuran penuh di tab baru"><img src="${esc(md.url)}" alt="Bukti pembayaran" style="max-width:100%;max-height:420px;border-radius:8px;border:1px solid var(--line);display:block"></a>
+         <p class="note">Klik gambar untuk membuka ukuran penuh.</p>`;
+    return kerangkaModal("Bukti pembayaran", `<div class="modal-body">${isi}</div>
       <div class="modal-foot"><button class="btn" type="button" data-aksi="tutup-modal">Tutup</button></div>`);
-  }
-  if (md.jenis === "tutup-periode") {
-    const list = data.pengeluaran.filter((x) => x.tanggal.startsWith(md.periode));
-    return kerangkaModal(`Setujui periode ${labelBulan(md.periode)}?`, `
-      <div class="modal-body">
-        <dl class="info-list summary-box"><dt>Transaksi</dt><dd>${list.length}</dd><dt>Total</dt><dd class="mono">${rp(list.reduce((a, x) => a + x.nominal, 0))}</dd></dl>
-        <p style="margin:0">Setelah disetujui, periode ini ditutup <strong>permanen</strong>. Admin tidak bisa lagi menambah atau menghapus pengeluaran di bulan ini, dan laba rugi bulan ini menjadi final.</p>
-      </div>
-      <div class="modal-foot"><button class="btn" type="button" data-aksi="tutup-modal">Batal</button>
-        <button class="btn primary" type="button" data-aksi="tutup-periode" data-periode="${md.periode}">Ya, setujui & tutup</button></div>`);
   }
   return "";
 }
 
-const HALAMAN = {
-  "data-diri": viewDataDiri, "estimasi": viewEstimasi, "tagihan": viewTagihan,
-  "mahasiswa": viewMahasiswa, "verifikasi": viewVerifikasi,
-  "ringkasan": viewRingkasan, "operasional": viewOperasional, "hpp": viewHPP,
-  "laba-rugi": viewLabaRugi, "proyeksi": viewProyeksi, "persetujuan": viewPersetujuan, "pengguna": viewPengguna
-};
-
 /* =========================================================
-   BAGIAN 6 — MENGGAMBAR ULANG & UMPAN BALIK
+   BAGIAN 7 — MENGGAMBAR ULANG & UMPAN BALIK
    ========================================================= */
 const app = document.getElementById("app");
 
@@ -1068,10 +1262,11 @@ function render() {
   if (!KONFIG_OK) html = viewKonfig();
   else if (state.memuat) html = viewMemuat();
   else if (!data) html = viewLogin();
+  else if (data.profil.role === "menunggu") html = viewMenunggu();
   else html = viewLayout() + (state.modal ? viewModal() : "");
   app.innerHTML = html;
   state.sorot = null;
-  if (state.modal) { const el = app.querySelector(".modal input:not([type=hidden]), .modal select, .modal .btn.primary"); if (el) el.focus(); }
+  if (state.modal) { const el = app.querySelector(".modal input:not([type=hidden]):not([type=file]), .modal select, .modal .btn.primary"); if (el) el.focus(); }
 }
 
 function toast(jenis, teks, aksi) {
@@ -1104,7 +1299,6 @@ function gagal(form, teks, namaKolom) {
   return false;
 }
 
-// Ambil ulang data dari database lalu gambar ulang layar
 async function muatUlang() {
   try { await muatData(); }
   catch (e) { toast("err", "Gagal memuat data: " + pesanError(e)); }
@@ -1112,97 +1306,122 @@ async function muatUlang() {
   render();
 }
 
-// Setelah aksi berhasil: tutup pop-up, ambil data terbaru, tampilkan notifikasi.
-// urungkan (opsional) = fungsi async untuk membatalkan aksi tadi (tombol "Urungkan").
+// Setelah aksi berhasil: tutup pop-up, ambil data terbaru, tampilkan notifikasi (+ tombol Urungkan)
 async function selesai(teks, urungkan) {
   state.modal = null;
   await muatUlang();
   toast("ok", teks, urungkan ? { label: "Urungkan", fn: async () => {
-    try { await urungkan(); await muatUlang(); toast("ok", "Perubahan dibatalkan. Data kembali seperti sebelumnya."); }
+    try { await urungkan(); await muatUlang(); toast("ok", "Perubahan dibatalkan."); }
     catch (e) { toast("err", "Gagal membatalkan: " + pesanError(e)); }
   } } : null);
 }
 
+// Hapus satu baris; .select() = minta database mengembalikan baris yang benar-benar terhapus
+async function hapusBaris(tabel, kolom, nilai) {
+  const { data: terhapus, error } = await sb.from(tabel).delete().eq(kolom, nilai).select();
+  if (error) throw error;
+  if (!terhapus.length) throw new Error("Data ini tidak bisa dihapus (mungkin sudah dibayar atau periodenya ditutup).");
+  return terhapus[0];
+}
+const tanpaKolomOtomatis = (row, buang) => Object.fromEntries(Object.entries(row).filter(([k]) => !buang.includes(k)));
+
 /* =========================================================
-   BAGIAN 7 — AKSI TOMBOL
+   BAGIAN 8 — AKSI TOMBOL
    ========================================================= */
 const AKSI = {
-  "tab-login": (el) => { state.loginTab = el.dataset.tab; render(); },
-  "buka": (el) => { state.halaman = el.dataset.halaman; render(); window.scrollTo(0, 0); },
-  "buka-modal": (el) => { state.modal = { jenis: el.dataset.jenis, id: Number(el.dataset.id) || null, periode: el.dataset.periode || null }; render(); },
+  "buka": (el) => { state.halaman = el.dataset.halaman; state.detail = null; render(); window.scrollTo(0, 0); },
+  "buka-modal": (el) => { state.modal = { jenis: el.dataset.jenis, id: Number(el.dataset.id) || null }; render(); },
   "tutup-modal": () => { state.modal = null; render(); },
   "tutup-modal-latar": (el, e) => { if (e.target === el) { state.modal = null; render(); } },
-  "filter-verif": (el) => { state.filterVerif = el.dataset.filter; render(); },
-  "muat-ulang": async () => { await muatUlang(); toast("ok", "Data diperbarui dari database."); },
-  "keluar": async () => {
-    await sb.auth.signOut();
-    data = null; state.loginTab = "masuk"; state.modal = null;
-    render(); toast("ok", "Kamu sudah keluar.");
-  },
-  "batalkan-bayar": async (el) => {
-    const p = data.pembayaran.find((x) => x.id === Number(el.dataset.id));
-    // .select() setelah delete = minta database mengembalikan baris yang benar-benar terhapus
-    const { data: terhapus, error } = await sb.from("pembayaran").delete().eq("id", p.id).select("id");
-    if (error) return toast("err", pesanError(error));
-    if (!terhapus.length) return toast("err", "Pembayaran ini sudah diproses admin, jadi tidak bisa dibatalkan.");
-    await selesai(`Pengiriman bukti ${rp(p.nominal)} dibatalkan.`, async () => {
-      const { error: e2 } = await sb.from("pembayaran").insert({
-        tagihan_id: p.tagihanId, mahasiswa_id: p.mahasiswaId, nominal: p.nominal, tanggal_transfer: p.tanggal, bukti: p.bukti
-      });
-      if (e2) throw e2;
-    });
-  }
-};
-Object.assign(AKSI, {
-  // Geser periode: data-geser = -1 (mundur), 1 (maju), 0 (kembali ke bulan ini)
+  "buka-mhs": (el) => { state.halaman = "mahasiswa"; state.detail = Number(el.dataset.id); state.tabDetail = el.dataset.tab || "data"; render(); window.scrollTo(0, 0); },
+  "kembali-daftar": () => { state.detail = null; render(); },
+  "tab-detail": (el) => { state.tabDetail = el.dataset.tab; render(); },
+  "tab-terima": (el) => { state.tabTerima = el.dataset.tab; render(); },
+  "tab-keluar": (el) => { state.tabKeluar = el.dataset.tab; render(); },
+  "geser-terima": (el) => { const n = Number(el.dataset.geser); state.periodeTerima = n ? tambahBulan(state.periodeTerima, n) : bulanIni(); render(); },
   "geser-ops": (el) => { const n = Number(el.dataset.geser); state.periodeOps = n ? tambahBulan(state.periodeOps, n) : bulanIni(); render(); },
-  "geser-lr": (el) => { const n = Number(el.dataset.geser); state.periodeLR = n ? tambahBulan(state.periodeLR, n) : bulanIni(); render(); },
-  "pilih-periode-lr": (el) => { state.periodeLR = el.dataset.periode; render(); window.scrollTo(0, 0); },
-  "lihat-periode": (el) => { state.periodeOps = el.dataset.periode; state.halaman = "operasional"; render(); },
+  "preset-lr": async (el) => {
+    const s = bulanIni(), p = el.dataset.preset;
+    state.lr = { sampai: s, dari: p === "bulan" ? s : p === "tahun" ? s.slice(0, 4) + "-01" : tambahBulan(s, -(Number(p) - 1)) };
+    await muatLabaRugi(); render();
+  },
   "tambah-baris-hpp": (el) => {
     const tbody = el.closest("form").querySelector("[data-baris]");
-    tbody.insertAdjacentHTML("beforeend", barisHPP());
+    tbody.insertAdjacentHTML("beforeend", barisTemplate());
     tbody.lastElementChild.querySelector("input").focus();
   },
   "hapus-baris-hpp": (el) => { el.closest("tr").remove(); toast("ok", "Baris dihapus. Klik Simpan untuk menyimpan perubahan."); },
-  "hapus-pengeluaran": async (el) => {
-    const x = data.pengeluaran.find((y) => y.id === Number(el.dataset.id));
-    const { data: terhapus, error } = await sb.from("pengeluaran").delete().eq("id", x.id).select("id");
-    if (error) return toast("err", pesanError(error));
-    if (!terhapus.length) return toast("err", "Pengeluaran ini tidak bisa dihapus.");
-    await selesai(`Pengeluaran "${x.keterangan}" ${rp(x.nominal)} dihapus.`, async () => {
-      const { error: e2 } = await sb.from("pengeluaran").insert({ tanggal: x.tanggal, keterangan: x.keterangan, kas: x.kas, nominal: x.nominal });
-      if (e2) throw e2;
+  "muat-ulang": async () => { await muatUlang(); toast("ok", "Data diperbarui dari database."); },
+  "keluar": async () => { await sb.auth.signOut(); data = null; state.modal = null; state.detail = null; render(); toast("ok", "Kamu sudah keluar."); },
+  "lihat-bukti": async (el) => {
+    const path = el.dataset.path;
+    let url = null;
+    try {
+      const { data: hasil, error } = await sb.storage.from(BUCKET_BUKTI).createSignedUrl(path, 600); // link 10 menit
+      if (error) throw error;
+      url = hasil.signedUrl;
+    } catch (e) { toast("err", "Bukti tidak bisa dibuka: " + pesanError(e)); }
+    state.modal = { jenis: "bukti", path, url }; render();
+  },
+  "hapus-mahasiswa": async (el) => {
+    const m = cariMhs(Number(el.dataset.id));
+    if (!confirm(`Hapus ${m.nama} beserta tabel HPP dan jadwal cicilannya?`)) return;
+    await hapusBaris("mahasiswa", "id", m.id);
+    state.detail = null;
+    await selesai(`${m.nama} dihapus.`);
+  },
+  "hapus-hpp": async (el) => {
+    const lama = await hapusBaris("hpp_mahasiswa", "id", Number(el.dataset.id));
+    await selesai(`Komponen "${lama.nama}" dihapus.`, async () => {
+      const { error } = await sb.from("hpp_mahasiswa").insert(tanpaKolomOtomatis(lama, ["id"]));
+      if (error) throw error;
     });
+  },
+  "hapus-penerimaan": async (el) => {
+    const lama = await hapusBaris("penerimaan", "id", Number(el.dataset.id));
+    await selesai(`Penerimaan ${rp(lama.nominal)} dihapus.`, async () => {
+      const { error } = await sb.from("penerimaan").insert(tanpaKolomOtomatis(lama, ["id", "mahasiswa_id", "dibuat_oleh", "dibuat_pada"]));
+      if (error) throw error;
+    });
+  },
+  "hapus-pengeluaran": async (el) => {
+    const lama = await hapusBaris("pengeluaran", "id", Number(el.dataset.id));
+    await selesai(`Pengeluaran "${lama.keterangan}" ${rp(lama.nominal)} dihapus.`, async () => {
+      const { error } = await sb.from("pengeluaran").insert(tanpaKolomOtomatis(lama, ["id", "dibuat_oleh", "dibuat_pada"]));
+      if (error) throw error;
+    });
+  },
+  "hapus-ops-tetap": async (el) => {
+    const lama = await hapusBaris("operasional_tetap", "berlaku_mulai", el.dataset.periode);
+    await selesai(`Operasional tetap mulai ${labelBulan(lama.berlaku_mulai.slice(0, 7))} dihapus.`, async () => {
+      const { error } = await sb.from("operasional_tetap").insert(lama);
+      if (error) throw error;
+    });
+  },
+  "hapus-kas": async (el) => {
+    const k = cariKas(Number(el.dataset.id));
+    await hapusBaris("kas", "id", k.id);
+    await selesai(`${k.nama} dihapus.`);
   },
   "tutup-periode": async (el) => {
     const p = el.dataset.periode;
+    if (!confirm(`Tutup periode ${labelBulan(p)}? Setelah ditutup, data uang di bulan itu tidak bisa diubah lagi.`)) return;
     const { error } = await sb.from("periode_tutup").insert({ periode: p + "-01" });
-    if (error) return toast("err", pesanError(error));
+    if (error) throw error;
     await selesai(`Periode ${labelBulan(p)} disetujui dan ditutup.`);
   }
-});
-Object.assign(AKSI, {
-  // Ambil link sementara ke file bukti, lalu buka pop-up
-  "periksa": async (el) => {
-    const p = data.pembayaran.find((x) => x.id === Number(el.dataset.id));
-    let url = null;
-    try { url = await linkBukti(p.bukti); } catch (e) { toast("err", "Bukti tidak bisa dibuka: " + pesanError(e)); }
-    state.modal = { jenis: "verifikasi", id: p.id, url }; render();
-  },
-  "lihat-bukti": async (el) => {
-    const p = data.pembayaran.find((x) => x.id === Number(el.dataset.id));
-    let url = null;
-    try { url = await linkBukti(p.bukti); } catch (e) { toast("err", "Bukti tidak bisa dibuka: " + pesanError(e)); }
-    state.modal = { jenis: "bukti", id: p.id, url }; render();
-  }
-});
-const AKSI_ASYNC = new Set(["muat-ulang", "keluar", "batalkan-bayar", "hapus-pengeluaran", "tutup-periode", "periksa", "lihat-bukti"]); // tombolnya diberi status "Memproses…"
+};
+// Aksi yang menunggu database: tombolnya diberi status "Memproses…"
+const AKSI_ASYNC = new Set(["preset-lr", "muat-ulang", "keluar", "lihat-bukti", "hapus-mahasiswa", "hapus-hpp", "hapus-penerimaan",
+                            "hapus-pengeluaran", "hapus-ops-tetap", "hapus-kas", "tutup-periode"]);
 
 /* =========================================================
-   BAGIAN 8 — FORM
+   BAGIAN 9 — FORM
    Setiap fungsi: cek isian → kirim ke Supabase → tampilkan hasil.
    ========================================================= */
+const KOLOM_DATA_DIRI = ["nama", "nik", "no_kk", "tempat_lahir", "tanggal_lahir", "jenis_kelamin", "agama", "hp", "email",
+  "alamat", "kel_desa", "kecamatan", "kota", "perguruan_tinggi", "asal_sekolah", "no_ijazah", "nama_wali", "hp_wali", "tanggal_daftar", "skema_kode", "tahap", "catatan"];
+
 const FORM = {
   "masuk": async (f) => {
     const d = Object.fromEntries(new FormData(f));
@@ -1212,127 +1431,261 @@ const FORM = {
     if (error) return gagal(f, pesanError(error), "password");
     state.halaman = null;
     await muatUlang();
-    if (data) toast("ok", `Selamat datang, ${data.profil.nama}.`);
+    if (data && data.profil.role !== "menunggu") toast("ok", `Selamat datang, ${data.profil.nama || data.profil.email}.`);
   },
 
-  "daftar": async (f) => {
+  "tambah-mahasiswa": async (f) => {
     const d = Object.fromEntries(new FormData(f));
-    const nama = d.nama.trim(), email = d.email.trim().toLowerCase();
-    if (!nama) return gagal(f, "Isi nama lengkap.", "nama");
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return gagal(f, "Format email belum benar.", "email");
-    if (d.password.length < 6) return gagal(f, "Password minimal 6 karakter.", "password");
-
-    // options.data.nama dibaca oleh trigger di database untuk mengisi profil
-    const { data: hasil, error } = await sb.auth.signUp({ email, password: d.password, options: { data: { nama } } });
-    if (error) return gagal(f, pesanError(error), "email");
-    if (!hasil.session) {
-      state.loginTab = "masuk"; render();
-      return toast("ok", "Akun dibuat. Konfirmasi lewat email dulu, lalu masuk. (Untuk uji coba, matikan 'Confirm email' di Supabase.)");
-    }
-    state.halaman = null;
-    await muatUlang();
-    const m = data && mahasiswaSaya();
-    toast("ok", `Pendaftaran berhasil. Nomor register kamu ${m ? m.noRegister : "-"}. Silakan lengkapi data diri.`);
+    if (!d.nama.trim()) return gagal(f, "Isi nama lengkap.", "nama");
+    if (d.tanggal_daftar && d.tanggal_daftar > hariIni()) return gagal(f, "Tanggal daftar tidak boleh di masa depan.", "tanggal_daftar");
+    const { data: baru, error } = await sb.from("mahasiswa")
+      .insert({ nama: d.nama.trim(), skema_kode: d.skema_kode, tanggal_daftar: d.tanggal_daftar || hariIni(), hp: d.hp.trim(), perguruan_tinggi: d.perguruan_tinggi.trim() })
+      .select("id, no_register").single();
+    if (error) return gagal(f, pesanError(error));
+    state.detail = baru.id; state.tabDetail = "data";
+    await selesai(`${d.nama.trim()} ditambahkan dengan no. register ${baru.no_register}. Lengkapi data dirinya di bawah.`);
   },
 
   "data-diri": async (f) => {
-    const m = mahasiswaSaya();
+    const m = cariMhs(Number(f.dataset.id));
     const d = Object.fromEntries(new FormData(f));
-    if (!d.nama.trim()) return gagal(f, "Nama tidak boleh kosong.", "nama");
-    const ubah = { nama: d.nama.trim(), hp: (d.hp || "").trim(), kota: (d.kota || "").trim() };
-    if (!m.snapshot) {
-      if (!d.status) return gagal(f, "Pilih status kemahasiswaan.", "status");
-      if (d.status === "ya" && !(d.kampus || "").trim()) return gagal(f, "Isi nama kampus.", "kampus");
-      ubah.sudah_mahasiswa = d.status === "ya";
-      ubah.kampus = ubah.sudah_mahasiswa ? d.kampus.trim() : "";
-    }
+    const ubah = {};
+    for (const k of KOLOM_DATA_DIRI) if (k in d) ubah[k] = d[k].trim();
+    if (!ubah.nama) return gagal(f, "Nama tidak boleh kosong.", "nama");
+    if (ubah.nik && !/^\d{16}$/.test(ubah.nik)) return gagal(f, `NIK harus 16 digit angka (sekarang ${ubah.nik.length} karakter).`, "nik");
+    if (ubah.no_kk && !/^\d{16}$/.test(ubah.no_kk)) return gagal(f, `No. KK harus 16 digit angka (sekarang ${ubah.no_kk.length} karakter).`, "no_kk");
+    if (ubah.tanggal_lahir && ubah.tanggal_lahir > hariIni()) return gagal(f, "Tanggal lahir tidak boleh di masa depan.", "tanggal_lahir");
+    if (!ubah.tanggal_daftar) return gagal(f, "Isi tanggal daftar.", "tanggal_daftar");
+    ubah.tanggal_lahir = ubah.tanggal_lahir || null;
+    const gantiSkema = ubah.skema_kode && ubah.skema_kode !== m.skema_kode;
+    if (gantiSkema && !confirm(`Ganti skema ke ${namaSkema(ubah.skema_kode)}? Tabel HPP dan cicilan akan diisi ulang dari template.`)) return;
     const { error } = await sb.from("mahasiswa").update(ubah).eq("id", m.id);
     if (error) return gagal(f, pesanError(error));
-    const sk = m.snapshot ? m.snapshot.skema : (ubah.sudah_mahasiswa ? "ptlain" : "hcts");
-    await selesai(`Data diri tersimpan. Skema kamu: ${data.skema[sk] ? data.skema[sk].nama : sk}.`);
+    await selesai(gantiSkema ? `Data ${ubah.nama} tersimpan. Tabel HPP & cicilan diisi ulang sesuai skema ${namaSkema(ubah.skema_kode)}.` : `Data ${ubah.nama} tersimpan.`);
   },
 
-  "bayar": async (f) => {
-    const d = new FormData(f);
-    const t = data.tagihan.find((x) => x.id === Number(d.get("tagihanId")));
-    const r = ringkasTagihan(t, pembayaranTagihan(t.id), bulanIni());
-    const nominal = Number(d.get("nominal"));
-    const err = cekNominalBayar(nominal, r.bisaDibayar);
-    if (err) return gagal(f, err, "nominal");
-    const tanggal = d.get("tanggal");
-    if (!tanggal) return gagal(f, "Isi tanggal transfer.", "tanggal");
-    if (tanggal > hariIni()) return gagal(f, "Tanggal transfer tidak boleh di masa depan.", "tanggal");
-    const file = d.get("bukti");
-    if (!file || !file.name) return gagal(f, "Lampirkan bukti mutasi rekening (foto atau PDF).", "bukti");
-    if (!TIPE_BUKTI.includes(file.type)) return gagal(f, "Format file harus JPG, PNG, WEBP, atau PDF.", "bukti");
-    if (file.size > MAKS_BUKTI) return gagal(f, `Ukuran file ${(file.size / 1048576).toFixed(1)} MB. Maksimal 5 MB; coba foto dengan resolusi lebih kecil.`, "bukti");
-
-    // 1) Unggah file ke folder milik akun ini: <id akun>/tagihan-<id>-<waktu>.<ekstensi>
-    const ekstensi = (file.name.split(".").pop() || "jpg").toLowerCase();
-    const lokasi = `${data.profil.id}/tagihan-${t.id}-${Date.now()}.${ekstensi}`;
-    const { error: eUnggah } = await sb.storage.from(BUCKET_BUKTI).upload(lokasi, file, { contentType: file.type });
-    if (eUnggah) return gagal(f, "Gagal mengunggah bukti: " + pesanError(eUnggah), "bukti");
-
-    // 2) Simpan pembayaran yang menautkan file tadi
-    const { data: baru, error } = await sb.from("pembayaran")
-      .insert({ tagihan_id: t.id, mahasiswa_id: t.mahasiswaId, nominal, tanggal_transfer: tanggal, bukti: lokasi })
-      .select("id").single();
-    if (error) {
-      await sb.storage.from(BUCKET_BUKTI).remove([lokasi]); // batal → hapus file yang terlanjur terunggah
-      return gagal(f, pesanError(error), "nominal");
-    }
-    state.sorot = baru.id;
-    await selesai(`Bukti pembayaran ${rp(nominal)} untuk cicilan ke-${t.ke} terkirim. Menunggu verifikasi admin.`);
-  },
-
-  "verifikasi": async (f, tombol) => {
-    const p = data.pembayaran.find((x) => x.id === Number(f.dataset.id));
-    const hasil = tombol && tombol.value;
-    const alasan = f.querySelector('[name="alasan"]').value.trim();
-    if (hasil === "ditolak" && !alasan) return gagal(f, "Tulis alasan penolakan supaya mahasiswa tahu apa yang salah.", "alasan");
-    const { data: diubah, error } = await sb.from("pembayaran")
-      .update({ status: hasil, catatan: hasil === "ditolak" ? "Ditolak: " + alasan : "" })
-      .eq("id", p.id).select("id");
-    if (error) return gagal(f, pesanError(error));
-    if (!diubah.length) return gagal(f, "Akun ini tidak punya izin untuk memverifikasi.");
-    const m = data.mahasiswa.find((x) => x.id === p.mahasiswaId);
-    await selesai(`Pembayaran ${m.nama} sebesar ${rp(p.nominal)} ${hasil === "terverifikasi" ? "dikonfirmasi" : "ditolak"}.`, async () => {
-      const { error: e2 } = await sb.from("pembayaran").update({ status: "menunggu", catatan: "" }).eq("id", p.id);
-      if (e2) throw e2;
-    });
-  },
-
-  "kelola-mahasiswa": async (f) => {
-    const m = data.mahasiswa.find((x) => x.id === Number(f.dataset.id));
+  "cicilan": async (f) => {
+    const m = cariMhs(Number(f.dataset.id));
     const d = Object.fromEntries(new FormData(f));
-    // rpc = memanggil fungsi atur_mahasiswa() yang ada di database
-    const { error } = await sb.rpc("atur_mahasiswa", {
-      p_id: m.id, p_tahap: d.tahap, p_mulai_kerja: d.mulaiKerja || null
-    });
-    if (error) return gagal(f, pesanError(error), "mulaiKerja");
-    const jadiTagihan = d.mulaiKerja && d.mulaiKerja.slice(0, 7) !== m.mulaiKerja;
-    await selesai(jadiTagihan ? `Data ${m.nama} tersimpan. Jadwal tagihan sudah dibuat.` : `Data ${m.nama} tersimpan.`);
-  }
-};
+    const nominal = Number(d.cicilan_nominal), bulan = Number(d.cicilan_bulan);
+    if (!(nominal > 0)) return gagal(f, "Cicilan per bulan harus lebih dari 0.", "cicilan_nominal");
+    if (!(Number.isInteger(bulan) && bulan >= 1 && bulan <= 60)) return gagal(f, "Berapa kali cicil harus bilangan bulat 1–60.", "cicilan_bulan");
+    const { error } = await sb.from("mahasiswa")
+      .update({ cicilan_nominal: nominal, cicilan_bulan: bulan, mulai_kerja: d.mulai_kerja || null }).eq("id", m.id);
+    if (error) return gagal(f, pesanError(error));
+    await selesai(`Cicilan ${m.nama}: ${rp(nominal)} × ${bulan} = invoice ${rp(nominal * bulan)}.${d.mulai_kerja ? " Jadwal cicilan diperbarui." : ""}`);
+  },
 
-Object.assign(FORM, {
+  "tambah-hpp": async (f) => {
+    const m = cariMhs(Number(f.dataset.id));
+    const d = Object.fromEntries(new FormData(f));
+    const simulasi = Number(d.simulasi);
+    if (!d.nama.trim()) return gagal(f, "Isi nama komponen.", "nama");
+    if (!(simulasi >= 0) || d.simulasi === "") return gagal(f, "Simulasi tidak boleh kosong atau minus.", "simulasi");
+    const urutan = Math.max(0, ...hppMhs(m.id).map((h) => h.urutan)) + 1;
+    const { data: baru, error } = await sb.from("hpp_mahasiswa")
+      .insert({ mahasiswa_id: m.id, nama: d.nama.trim(), simulasi, waktu: d.waktu, urutan }).select("id").single();
+    if (error) return gagal(f, pesanError(error));
+    state.sorot = baru.id;
+    await selesai(`Komponen "${d.nama.trim()}" ditambahkan ke tabel HPP ${m.nama}.`);
+  },
+
+  "ubah-hpp": async (f) => {
+    const h = data.hpp.find((x) => x.id === Number(f.dataset.id));
+    const d = Object.fromEntries(new FormData(f));
+    const realisasi = Number(d.realisasi);
+    if (d.realisasi === "" || !(realisasi >= 0)) return gagal(f, "Isi realisasi (boleh 0, tidak boleh minus).", "realisasi");
+    if (d.tanggal_bayar && d.tanggal_bayar > hariIni()) return gagal(f, "Tanggal bayar tidak boleh di masa depan.", "tanggal_bayar");
+    if (d.tanggal_bayar && !d.kas_id) return gagal(f, "Pilih kas yang dipakai membayar.", "kas_id");
+    const file = f.querySelector('[name="bukti"]').files[0];
+    const errFile = cekFile(file);
+    if (errFile) return gagal(f, errFile, "bukti");
+
+    const lokasiBaru = file ? await unggahBukti(file, "hpp") : null;
+    const ubah = {
+      realisasi,
+      tanggal_bayar: d.tanggal_bayar || null,
+      kas_id: d.tanggal_bayar ? Number(d.kas_id) : null,
+      catatan: d.catatan.trim(),
+      ...(lokasiBaru ? { bukti: lokasiBaru } : {})
+    };
+    const { error } = await sb.from("hpp_mahasiswa").update(ubah).eq("id", h.id);
+    if (error) { await hapusFile(lokasiBaru); return gagal(f, pesanError(error)); }
+    if (lokasiBaru && h.bukti) await hapusFile(h.bukti); // bukti lama sudah tidak dipakai
+    state.sorot = h.id;
+    const pesan = d.tanggal_bayar ? `${h.nama} dibayar ${rp(realisasi)} dari ${namaKas(Number(d.kas_id))}.`
+      : h.tanggal_bayar ? `Pembayaran ${h.nama} dibatalkan. Realisasi tersimpan sebagai perkiraan.` : `Perkiraan realisasi ${h.nama} tersimpan.`;
+    await selesai(pesan);
+  },
+
+  "bayar-mhs": async (f) => {
+    const h = data.hpp.find((x) => x.id === Number(f.dataset.id));
+    const d = Object.fromEntries(new FormData(f));
+    const nominal = Number(d.bayar_mhs);
+    if (d.tanggal_bayar_mhs) {
+      if (!(nominal > 0)) return gagal(f, "Nominal harus lebih dari 0.", "bayar_mhs");
+      if (d.tanggal_bayar_mhs > hariIni()) return gagal(f, "Tanggal terima tidak boleh di masa depan.", "tanggal_bayar_mhs");
+      if (!d.kas_mhs_id) return gagal(f, "Pilih kas tujuan.", "kas_mhs_id");
+    }
+    const file = f.querySelector('[name="bukti"]').files[0];
+    const errFile = cekFile(file);
+    if (errFile) return gagal(f, errFile, "bukti");
+
+    const lokasiBaru = file ? await unggahBukti(file, "hpp-mhs") : null;
+    const ubah = d.tanggal_bayar_mhs
+      ? { bayar_mhs: nominal, tanggal_bayar_mhs: d.tanggal_bayar_mhs, kas_mhs_id: Number(d.kas_mhs_id), ...(lokasiBaru ? { bukti_mhs: lokasiBaru } : {}) }
+      : { bayar_mhs: null, tanggal_bayar_mhs: null, kas_mhs_id: null, ...(lokasiBaru ? { bukti_mhs: lokasiBaru } : {}) };
+    const { error } = await sb.from("hpp_mahasiswa").update(ubah).eq("id", h.id);
+    if (error) { await hapusFile(lokasiBaru); return gagal(f, pesanError(error)); }
+    if (lokasiBaru && h.bukti_mhs) await hapusFile(h.bukti_mhs); // bukti lama sudah tidak dipakai
+    state.sorot = h.id;
+    const m = cariMhs(h.mahasiswa_id);
+    await selesai(d.tanggal_bayar_mhs
+      ? `${m.nama} membayar ${h.nama} ${rp(nominal)}, masuk ke ${namaKas(Number(d.kas_mhs_id))}.`
+      : `Pembayaran mahasiswa untuk ${h.nama} dibatalkan.`);
+  },
+
+  "catat-cicilan": async (f) => {
+    const t = data.tagihan.find((x) => x.id === Number(f.dataset.id));
+    const r = ringkasTagihan(t, bayarTagihan(t.id), hariIni());
+    const d = Object.fromEntries(new FormData(f));
+    const nominal = Number(d.nominal);
+    if (!(nominal > 0)) return gagal(f, "Nominal harus lebih dari 0.", "nominal");
+    if (nominal > r.sisa) return gagal(f, `Pembayaran lebih tidak diperbolehkan. Maksimal ${rp(r.sisa)}.`, "nominal");
+    if (!d.tanggal) return gagal(f, "Isi tanggal terima.", "tanggal");
+    if (d.tanggal > hariIni()) return gagal(f, "Tanggal terima tidak boleh di masa depan.", "tanggal");
+    if (!d.kas_id) return gagal(f, "Pilih kas tujuan.", "kas_id");
+    const file = f.querySelector('[name="bukti"]').files[0];
+    const errFile = cekFile(file);
+    if (errFile) return gagal(f, errFile, "bukti");
+
+    const lokasi = file ? await unggahBukti(file, "cicilan") : "";
+    const { data: baru, error } = await sb.from("penerimaan")
+      .insert({ jenis: "cicilan", tagihan_id: t.id, nominal, tanggal: d.tanggal, kas_id: Number(d.kas_id), bukti: lokasi })
+      .select("id").single();
+    if (error) { await hapusFile(lokasi); return gagal(f, pesanError(error), "nominal"); }
+    state.sorot = baru.id;
+    const m = cariMhs(t.mahasiswa_id);
+    await selesai(`Cicilan ke-${t.ke} ${m.nama} sebesar ${rp(nominal)} masuk ke ${namaKas(Number(d.kas_id))}.`);
+  },
+
+  "penerimaan-lain": async (f) => {
+    const d = Object.fromEntries(new FormData(f));
+    const nominal = Number(d.nominal);
+    if (!d.tanggal) return gagal(f, "Isi tanggal.", "tanggal");
+    if (d.tanggal > hariIni()) return gagal(f, "Tanggal tidak boleh di masa depan.", "tanggal");
+    if (!d.kas_id) return gagal(f, "Pilih kas tujuan. Kalau belum ada, tambah di menu Kas & saldo.", "kas_id");
+    if (!(nominal > 0)) return gagal(f, "Nominal harus lebih dari 0.", "nominal");
+    if (!d.keterangan.trim()) return gagal(f, "Isi keterangan, misalnya \"Setoran modal\".", "keterangan");
+    const file = f.querySelector('[name="bukti"]').files[0];
+    const errFile = cekFile(file);
+    if (errFile) return gagal(f, errFile, "bukti");
+
+    const lokasi = file ? await unggahBukti(file, "lain") : "";
+    const { data: baru, error } = await sb.from("penerimaan")
+      .insert({ jenis: "lain", tanggal: d.tanggal, kas_id: Number(d.kas_id), nominal, keterangan: d.keterangan.trim(), bukti: lokasi })
+      .select("id").single();
+    if (error) { await hapusFile(lokasi); return gagal(f, pesanError(error)); }
+    state.sorot = baru.id; state.periodeTerima = d.tanggal.slice(0, 7);
+    await selesai(`Penerimaan "${d.keterangan.trim()}" ${rp(nominal)} masuk ke ${namaKas(Number(d.kas_id))}.`);
+  },
+
+  "tambah-kas": async (f) => {
+    const d = Object.fromEntries(new FormData(f));
+    if (!d.nama.trim()) return gagal(f, "Isi nama kas.", "nama");
+    const { data: baru, error } = await sb.from("kas")
+      .insert({ nama: d.nama.trim(), jenis: d.jenis, saldo_awal: Number(d.saldo_awal) || 0 }).select("id").single();
+    if (error) return gagal(f, pesanError(error), "nama");
+    state.sorot = baru.id;
+    await selesai(`${d.nama.trim()} ditambahkan ke ${JENIS_KAS[d.jenis].toLowerCase()}.`);
+  },
+
+  "ubah-kas": async (f) => {
+    const k = cariKas(Number(f.dataset.id));
+    const d = Object.fromEntries(new FormData(f));
+    if (!d.nama.trim()) return gagal(f, "Isi nama kas.", "nama");
+    const { error } = await sb.from("kas")
+      .update({ nama: d.nama.trim(), jenis: d.jenis, saldo_awal: Number(d.saldo_awal) || 0, aktif: d.aktif === "on" }).eq("id", k.id);
+    if (error) return gagal(f, pesanError(error), "nama");
+    await selesai(`${d.nama.trim()} tersimpan.`);
+  },
+
+  "ops-tetap": async (f) => {
+    const d = Object.fromEntries(new FormData(f));
+    const ym = bacaBulan(d, "mulai"), nominal = Number(d.nominal);
+    if (!ym) return gagal(f, "Tahun harus antara 2000 dan 2100.", "mulai_tahun");
+    if (d.nominal === "" || !(nominal >= 0)) return gagal(f, "Nominal tidak boleh kosong atau minus.", "nominal");
+    const { error } = await sb.from("operasional_tetap").insert({ berlaku_mulai: ym + "-01", nominal });
+    if (error) return gagal(f, pesanError(error));
+    await selesai(`Operasional tetap ${rp(nominal)}/bulan berlaku mulai ${labelBulan(ym)}.`);
+  },
+
   "pengeluaran": async (f) => {
     const d = Object.fromEntries(new FormData(f));
     const nominal = Number(d.nominal);
-    if (!d.tanggal) return gagal(f, "Isi tanggal pengeluaran.", "tanggal");
-    if (!d.tanggal.startsWith(state.periodeOps)) return gagal(f, `Tanggal harus di periode ${labelBulan(state.periodeOps)}.`, "tanggal");
-    if (!d.keterangan.trim()) return gagal(f, "Isi keterangan, misalnya \"Listrik\".", "keterangan");
+    if (!d.tanggal) return gagal(f, "Isi tanggal.", "tanggal");
+    if (!d.tanggal.startsWith(state.periodeOps)) return gagal(f, `Tanggal harus di ${labelBulan(state.periodeOps)} (periode yang sedang dibuka).`, "tanggal");
+    if (!d.keterangan.trim()) return gagal(f, "Isi keterangan.", "keterangan");
+    if (!d.kas_id) return gagal(f, "Pilih kas.", "kas_id");
     if (!(nominal > 0)) return gagal(f, "Nominal harus lebih dari 0.", "nominal");
-    // dibuat_oleh terisi otomatis di database (auth.uid())
+    const file = f.querySelector('[name="bukti"]').files[0];
+    const errFile = cekFile(file);
+    if (errFile) return gagal(f, errFile, "bukti");
+
+    const lokasi = file ? await unggahBukti(file, "pengeluaran") : "";
     const { data: baru, error } = await sb.from("pengeluaran")
-      .insert({ tanggal: d.tanggal, keterangan: d.keterangan.trim(), kas: d.kas, nominal })
-      .select("id").single();
-    if (error) return gagal(f, pesanError(error));
+      .insert({ tanggal: d.tanggal, keterangan: d.keterangan.trim(), kas_id: Number(d.kas_id), nominal, bukti: lokasi }).select("id").single();
+    if (error) { await hapusFile(lokasi); return gagal(f, pesanError(error)); }
     state.sorot = baru.id;
-    await selesai(`Pengeluaran "${d.keterangan.trim()}" ${rp(nominal)} dicatat ke ${d.kas}.`);
+    await selesai(`Pengeluaran "${d.keterangan.trim()}" ${rp(nominal)} dicatat dari ${namaKas(Number(d.kas_id))}.`);
   },
 
-  "hpp": async (f) => {
+  "keluar-mhs": async (f) => {
+    const d = Object.fromEntries(new FormData(f));
+    const m = cariMhs(Number(d.mahasiswa_id));
+    if (!m) return gagal(f, "Pilih mahasiswa.", "mahasiswa_id");
+    if (!d.hpp_id) return gagal(f, "Pilih kategori/komponen.", "hpp_id");
+    const baru = d.hpp_id === "baru";
+    if (baru && !(d.nama_baru || "").trim()) return gagal(f, "Isi nama komponen baru.", "nama_baru");
+    const realisasi = Number(d.realisasi);
+    if (d.realisasi === "" || !(realisasi >= 0)) return gagal(f, "Isi nominal (tidak boleh minus).", "realisasi");
+    if (!d.tanggal_bayar) return gagal(f, "Isi tanggal bayar.", "tanggal_bayar");
+    if (d.tanggal_bayar > hariIni()) return gagal(f, "Tanggal bayar tidak boleh di masa depan.", "tanggal_bayar");
+    if (!d.kas_id) return gagal(f, "Pilih kas.", "kas_id");
+    const file = f.querySelector('[name="bukti"]').files[0];
+    const errFile = cekFile(file);
+    if (errFile) return gagal(f, errFile, "bukti");
+
+    const lokasi = file ? await unggahBukti(file, "hpp") : "";
+    const bayar = { realisasi, tanggal_bayar: d.tanggal_bayar, kas_id: Number(d.kas_id) };
+    let hasil, lama = null, nama;
+    if (baru) {
+      nama = d.nama_baru.trim();
+      const urutan = Math.max(0, ...hppMhs(m.id).map((h) => h.urutan)) + 1;
+      hasil = await sb.from("hpp_mahasiswa").insert({ mahasiswa_id: m.id, nama, simulasi: 0, waktu: "muka", urutan, ...bayar, bukti: lokasi }).select("id").single();
+    } else {
+      lama = data.hpp.find((h) => h.id === Number(d.hpp_id));
+      nama = lama.nama;
+      hasil = await sb.from("hpp_mahasiswa").update({ ...bayar, ...(lokasi ? { bukti: lokasi } : {}) }).eq("id", lama.id).select("id").single();
+    }
+    if (hasil.error) { await hapusFile(lokasi); return gagal(f, pesanError(hasil.error)); }
+    if (lokasi && lama && lama.bukti) await hapusFile(lama.bukti); // bukti lama sudah tidak dipakai
+    state.sorot = hasil.data.id; state.periodeOps = d.tanggal_bayar.slice(0, 7);
+    await selesai(`${nama} untuk ${m.nama} sebesar ${rp(realisasi)} dicatat dari ${namaKas(Number(d.kas_id))}.`);
+  },
+
+  "rentang-lr": async (f) => {
+    const d = Object.fromEntries(new FormData(f));
+    const dari = bacaBulan(d, "dari"), sampai = bacaBulan(d, "sampai");
+    if (!dari) return gagal(f, "Tahun 'dari' harus antara 2000 dan 2100.", "dari_tahun");
+    if (!sampai) return gagal(f, "Tahun 'sampai' harus antara 2000 dan 2100.", "sampai_tahun");
+    if (sampai < dari) return gagal(f, "Bulan 'sampai' harus sama atau setelah bulan 'dari'.", "sampai_bulan");
+    if (selisihBulan(dari, sampai) > 119) return gagal(f, "Rentang maksimal 120 bulan.", "sampai_tahun");
+    state.lr = { dari, sampai };
+    await muatLabaRugi(); render();
+  },
+
+  "template": async (f) => {
     const kode = f.dataset.skema;
     const d = new FormData(f);
     const nama = d.getAll("nama"), anggaran = d.getAll("anggaran"), waktu = d.getAll("waktu");
@@ -1340,54 +1693,39 @@ Object.assign(FORM, {
     if (!komponen.length) return gagal(f, "Minimal harus ada satu komponen biaya.");
     if (komponen.some((k) => !k.nama)) return gagal(f, "Setiap komponen harus punya keterangan.");
     if (komponen.some((k) => k.anggaran < 0)) return gagal(f, "Anggaran tidak boleh minus.");
-    const cicilanNominal = Number(d.get("cicilanNominal")), cicilanBulan = Math.floor(Number(d.get("cicilanBulan")));
-    if (!(cicilanNominal > 0)) return gagal(f, "Cicilan per bulan harus lebih dari 0.", "cicilanNominal");
-    if (!(cicilanBulan >= 1 && cicilanBulan <= 60)) return gagal(f, "Jumlah bulan cicilan harus antara 1 dan 60.", "cicilanBulan");
-
-    const lama = data.skema[kode]; // disimpan untuk tombol Urungkan
-    const simpan = (cn, cb, kp) => sb.rpc("simpan_skema", { p_kode: kode, p_cicilan_nominal: cn, p_cicilan_bulan: cb, p_komponen: kp });
-    const { error } = await simpan(cicilanNominal, cicilanBulan, komponen);
+    const cn = Number(d.get("cicilanNominal")), cb = Number(d.get("cicilanBulan"));
+    if (!(cn > 0)) return gagal(f, "Cicilan per bulan harus lebih dari 0.", "cicilanNominal");
+    if (!(Number.isInteger(cb) && cb >= 1 && cb <= 60)) return gagal(f, "Berapa kali cicil harus bilangan bulat 1–60.", "cicilanBulan");
+    const lama = data.skema[kode];
+    const simpan = (n, b, kp) => sb.rpc("simpan_skema", { p_kode: kode, p_cicilan_nominal: n, p_cicilan_bulan: b, p_komponen: kp });
+    const { error } = await simpan(cn, cb, komponen);
     if (error) return gagal(f, pesanError(error));
-    await selesai(`Skema ${lama.nama} tersimpan. Total HPP sekarang ${rp(hitungTotalHPP(komponen).total)}.`, async () => {
-      const { error: e2 } = await simpan(lama.cicilanNominal, lama.cicilanBulan, lama.komponen);
+    await selesai(`Template ${lama.nama} tersimpan (total ${rp(komponen.reduce((a, k) => a + k.anggaran, 0))}). Berlaku untuk mahasiswa baru.`, async () => {
+      const { error: e2 } = await simpan(lama.cicilan_nominal, lama.cicilan_bulan,
+        lama.komponen.map((k) => ({ nama: k.nama, anggaran: k.anggaran, waktu: k.waktu })));
       if (e2) throw e2;
     });
   }
-});
-
-/* =========================================================
-   BAGIAN 9 — PERUBAHAN INPUT
-   ========================================================= */
-const UBAH = {
-  "status-mhs": (el) => {
-    const kampus = document.getElementById("dd-kampus");
-    kampus.disabled = el.value !== "ya";
-    kampus.placeholder = el.value === "ya" ? "contoh: Universitas Indonesia" : "Pilih status dulu";
-    if (el.value === "ya") kampus.focus();
-    toast("ok", el.value === "ya" ? "Skema: Asal PT lain. Isi nama kampus, lalu simpan." : el.value === "tidak" ? "Skema: Asal HCTS. Kamu akan didaftarkan ke PT mitra. Klik Simpan." : "Pilih status kemahasiswaan.");
-  }
 };
 
-Object.assign(UBAH, {
-  "proyeksi-skema": (el) => { state.proyeksi.skema = el.value; render(); },
-  "proyeksi-jumlah": (el) => { state.proyeksi.jumlah = Math.max(0, Math.floor(Number(el.value) || 0)); render(); },
-  "proyeksi-ops": (el) => { state.proyeksi.ops = Math.max(0, Number(el.value) || 0); render(); },
+/* =========================================================
+   BAGIAN 10 — EVENT
+   ========================================================= */
+const UBAH = {
+  "pilih-mhs-keluar": (el) => { state.pgMhs = Number(el.value) || null; render(); },
   "role": (el) => jalankan(async () => {
     const x = data.users.find((u) => u.id === el.dataset.id);
     const roleLama = x.role;
     const ubahRole = (r) => sb.from("profiles").update({ role: r }).eq("id", x.id).select("id");
     const { data: diubah, error } = await ubahRole(el.value);
     if (error || !diubah.length) { el.value = roleLama; return toast("err", error ? pesanError(error) : "Hanya product owner yang boleh mengubah role."); }
-    await selesai(`Role ${x.nama} sekarang ${ROLE_LABEL[el.value]}.`, async () => {
+    await selesai(`Role ${x.email} sekarang ${ROLE_LABEL[el.value]}.`, async () => {
       const { error: e2 } = await ubahRole(roleLama);
       if (e2) throw e2;
     });
   })
-});
+};
 
-/* =========================================================
-   BAGIAN 10 — EVENT
-   ========================================================= */
 // Jalankan fungsi (bisa async). Selama berjalan, tombolnya dikunci & bertuliskan "Memproses…"
 async function jalankan(fn, tombol) {
   const pakaiTombol = tombol && tombol.tagName === "BUTTON";
@@ -1401,9 +1739,13 @@ function kirimForm(f, tombol) {
   if (!f || !FORM[f.dataset.form]) return;
   const err = f.querySelector("[data-error]"); if (err) err.textContent = "";
   f.querySelectorAll("[aria-invalid]").forEach((x) => x.removeAttribute("aria-invalid"));
-  jalankan(() => FORM[f.dataset.form](f, tombol), tombol);
+  jalankan(async () => {
+    try { await FORM[f.dataset.form](f, tombol); }
+    catch (e) { if (f.isConnected && f.querySelector("[data-error]")) gagal(f, pesanError(e)); else throw e; }
+  }, tombol);
 }
 
+// Tombol submit & Enter ditangani lewat JavaScript (di beberapa tempat, submit <form> biasa diblokir)
 app.addEventListener("click", (e) => {
   const tombolKirim = e.target.closest('button[type="submit"]');
   if (tombolKirim && tombolKirim.form) { e.preventDefault(); return kirimForm(tombolKirim.form, tombolKirim); }
@@ -1416,7 +1758,6 @@ app.addEventListener("keydown", (e) => {
   if (e.key !== "Enter" || e.target.tagName !== "INPUT" || !e.target.form) return;
   e.preventDefault();
   const f = e.target.form;
-  if (f.dataset.tanpaEnter !== undefined) return;
   kirimForm(f, f.querySelector('button[type="submit"].primary') || f.querySelector('button[type="submit"]'));
 });
 app.addEventListener("submit", (e) => { e.preventDefault(); kirimForm(e.target, e.submitter); });
@@ -1430,12 +1771,12 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.mo
 /* =========================================================
    MULAI
    ========================================================= */
+state.periodeTerima = bulanIni();
 state.periodeOps = bulanIni();
-state.periodeLR = bulanIni();
+state.lr = { dari: bulanIni().slice(0, 4) + "-01", sampai: bulanIni() };
 render();
 if (KONFIG_OK) {
   muatUlang();
-  // Kalau sesi login berakhir (misalnya keluar di tab lain), kembali ke halaman masuk
   sb.auth.onAuthStateChange((event) => { if (event === "SIGNED_OUT" && data) { data = null; state.modal = null; render(); } });
 }
 </script>
