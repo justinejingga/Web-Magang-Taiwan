@@ -193,6 +193,11 @@
   .btn-link { font: inherit; font-weight: 500; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
   .btn-link:hover { text-decoration: underline; }
   .formula { display: block; font-size: 12px; color: var(--muted); font-weight: 400; }
+  /* baris filter di atas tabel */
+  .filters { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: end; }
+  .filters .field { min-width: 150px; }
+  .filters .field.lebar { min-width: 220px; flex: 1; }
+  .filters .info { font-size: 13px; color: var(--muted); margin-left: auto; align-self: center; }
 </style>
 </head>
 <body>
@@ -255,7 +260,7 @@ async function muatData() {
   if (!profil) throw new Error("Profil akun ini tidak ditemukan. Jalankan ulang bagian akhir 02_skema_v2.sql (membuat profil untuk akun yang sudah ada).");
   if (profil.role === "menunggu") { data = { profil }; return; }
 
-  const [mahasiswa, skemaRows, komponen, tagihan, hpp, penerimaan, pengeluaran, opsTetap, tutup, kas, users] = await Promise.all([
+  const [mahasiswa, skemaRows, komponen, tagihan, hpp, penerimaan, pengeluaran, tutup, kas, users] = await Promise.all([
     ambil(sb.from("mahasiswa").select("*").order("no_register", { ascending: false })),
     ambil(sb.from("skema").select("*").order("kode")),
     ambil(sb.from("komponen_biaya").select("*").order("urutan").order("id")),
@@ -263,7 +268,6 @@ async function muatData() {
     ambil(sb.from("hpp_mahasiswa").select("*").order("urutan").order("id")),
     ambil(sb.from("penerimaan").select("*").order("tanggal", { ascending: false }).order("id", { ascending: false })),
     ambil(sb.from("pengeluaran").select("*").order("tanggal").order("id")),
-    ambil(sb.from("operasional_tetap").select("*").order("berlaku_mulai", { ascending: false })),
     ambil(sb.from("periode_tutup").select("*")),
     // saldo hanya untuk owner; admin cukup nama kas untuk pilihan
     profil.role === "owner" ? ambil(sb.from("saldo_kas").select("*").order("id")) : ambil(sb.from("kas").select("id, nama, jenis, aktif").order("id")),
@@ -275,7 +279,7 @@ async function muatData() {
   for (const k of komponen) if (skema[k.skema_kode]) skema[k.skema_kode].komponen.push(k);
 
   data = {
-    profil, skema, mahasiswa, tagihan, hpp, penerimaan, pengeluaran, opsTetap, kas, users,
+    profil, skema, mahasiswa, tagihan, hpp, penerimaan, pengeluaran, kas, users,
     periodeTutup: new Set(tutup.map((r) => r.periode.slice(0, 7))),   // isi "YYYY-MM"
     lr: [], lrError: null
   };
@@ -397,6 +401,36 @@ const pill = (teks, jenis = "") => `<span class="pill ${jenis}">${esc(teks)}</sp
 const PILL_TAGIHAN = { "Lunas": "good", "Kurang bayar": "warn", "Terlambat": "bad", "Jatuh tempo": "", "Belum jatuh tempo": "muted" };
 const angkaKelas = (n) => (n < 0 ? "neg" : "");
 
+// Input uang: tampil "1.250.000" supaya mudah dibaca, dikirim ke database sebagai angka 1250000
+const fmtUang = (v) => (v === "" || v === null || v === undefined ? "" : angka(v));
+function bacaForm(f) {
+  const d = Object.fromEntries(new FormData(f));
+  f.querySelectorAll("input.uang").forEach((i) => { if (i.name in d) d[i.name] = d[i.name].replace(/\D/g, ""); });
+  return d;
+}
+
+// Filter: <input data-filter="fMhs.cari"> → state.fMhs.cari, lalu tabel digambar ulang
+const awalBulan = () => bulanIni() + "-01";
+const FILTER_AWAL = {
+  fMhs:    () => ({ cari: "", tahap: "", basis: "daftar", dari: "", sampai: "" }),
+  fTerima: () => ({ dari: bulanIni(), sampai: bulanIni(), status: "", cari: "", jenis: "" }),
+  fKeluar: () => ({ dari: bulanIni(), sampai: bulanIni(), kategori: "", cari: "" }),
+  fKas:    () => ({ dari: awalBulan(), sampai: hariIni() })
+};
+// Isian bulan untuk filter: daftar bulan + kotak tahun
+function filterBulan(kunci, ym, label) {
+  const [y, m] = ym.split("-");
+  return `<label class="field"><span>${label}</span><span class="row" style="gap:6px;flex-wrap:nowrap" data-fbulan="${kunci}">
+    <select aria-label="${label}: bulan" style="width:auto">${NAMA_BULAN.map((b, i) =>
+      `<option value="${String(i + 1).padStart(2, "0")}" ${i + 1 === Number(m) ? "selected" : ""}>${b}</option>`).join("")}</select>
+    <input type="number" value="${y}" min="2000" max="2100" step="1" style="width:86px;text-align:left" aria-label="${label}: tahun"></span></label>`;
+}
+// Pastikan bulan `ym` ikut terlihat di filter (dipakai setelah menyimpan data di bulan lain)
+function pastikanTerlihat(f, ym) { if (ym < f.dari) f.dari = ym; if (ym > f.sampai) f.sampai = ym; }
+const dalamRentangBulan = (tgl, f) => !!tgl && tgl.slice(0, 7) >= f.dari && tgl.slice(0, 7) <= f.sampai;
+const labelRentang = (f) => (f.dari === f.sampai ? labelBulan(f.dari) : `${labelBulan(f.dari)} – ${labelBulan(f.sampai)}`);
+const cocokCari = (teks, cari) => !cari || teks.toLowerCase().includes(cari.trim().toLowerCase());
+
 // Pencarian data
 const cariMhs = (id) => data.mahasiswa.find((m) => m.id === id);
 const cariKas = (id) => data.kas.find((k) => k.id === id);
@@ -433,16 +467,6 @@ function pilihBulan(nama, ym, label) {
 function bacaBulan(d, nama) {
   const t = Math.floor(Number(d[nama + "_tahun"]));
   return t >= 2000 && t <= 2100 ? `${t}-${d[nama + "_bulan"]}` : null;
-}
-
-// Pemilih periode dengan tombol ‹ ›
-function navPeriode(ym, aksi) {
-  return `<div class="row" role="group" aria-label="Pilih periode">
-    <button class="btn sm" type="button" data-aksi="${aksi}" data-geser="-1" aria-label="Bulan sebelumnya">‹</button>
-    <strong style="min-width:150px;text-align:center">${labelBulan(ym)}</strong>
-    <button class="btn sm" type="button" data-aksi="${aksi}" data-geser="1" aria-label="Bulan berikutnya">›</button>
-    ${ym !== bulanIni() ? `<button class="btn sm soft" type="button" data-aksi="${aksi}" data-geser="0">Bulan ini</button>` : ""}
-  </div>`;
 }
 
 // ---------- Bukti pembayaran di Supabase Storage ----------
@@ -482,8 +506,8 @@ const state = {
   detail: null,             // id mahasiswa yang sedang dibuka
   tabDetail: "data",        // data | hpp | cicilan
   tabTerima: "cicilan",     // cicilan | lain
-  periodeTerima: null,      // "YYYY-MM"
-  periodeOps: null,
+  fMhs: null, fTerima: null, fKeluar: null, fKas: null,   // isi filter tiap halaman (lihat FILTER_AWAL)
+  fokus: null,              // kotak pencarian yang sedang diketik (supaya kursor tidak hilang)
   tabKeluar: "operasional", // operasional | mahasiswa
   pgMhs: null,              // mahasiswa yang dipilih di form pengeluaran mahasiswa
   lr: { dari: null, sampai: null }
@@ -492,9 +516,9 @@ const state = {
 // Admin: kerja harian (mahasiswa, catat transaksi). Owner: semua, termasuk angka keuangan perusahaan.
 const MENU = {
   admin: [["ringkasan", "Ringkasan"], ["mahasiswa", "Data mahasiswa"], ["penerimaan", "Penerimaan piutang"],
-          ["pengeluaran", "Pengeluaran"], ["templat", "Templat HPP"]],
+          ["pengeluaran", "Pengeluaran"]],
   owner: [["ringkasan", "Ringkasan"], ["mahasiswa", "Data mahasiswa"], ["penerimaan", "Penerimaan"],
-          ["pengeluaran", "Pengeluaran"], ["kas", "Kas & saldo"], ["laba-rugi", "Laba rugi"], ["templat", "Templat HPP"], ["pengguna", "Pengguna"]]
+          ["pengeluaran", "Pengeluaran"], ["kas", "Kas & saldo"], ["laba-rugi", "Laba rugi"], ["pengguna", "Pengguna"]]
 };
 const isOwner = () => data.profil.role === "owner";
 
@@ -609,29 +633,57 @@ function viewRingkasan() {
 }
 
 /* ---------- Data mahasiswa: daftar ---------- */
+function filterMahasiswa() {
+  const f = state.fMhs;
+  return data.mahasiswa.filter((m) => {
+    if (!cocokCari(`${m.no_register} ${m.nama}`, f.cari)) return false;
+    if (f.tahap && m.tahap !== f.tahap) return false;
+    const tgl = f.basis === "kerja" ? m.mulai_kerja : m.tanggal_daftar;
+    if ((f.dari || f.sampai) && !tgl) return false;
+    if (f.dari && tgl < f.dari) return false;
+    if (f.sampai && tgl > f.sampai) return false;
+    return true;
+  });
+}
 function viewMahasiswa() {
   if (state.detail) {
     const m = cariMhs(state.detail);
     if (m) return viewDetailMahasiswa(m);
     state.detail = null;
   }
-  const baris = data.mahasiswa.map((m) => {
+  const f = state.fMhs;
+  const list = filterMahasiswa();
+  const baris = list.map((m) => {
     const r = ringkasMhs(m);
     return `<tr class="${state.sorot === m.id ? "sorot" : ""}">
       <td class="mono">${esc(m.no_register)}</td>
       <td><button class="btn-link" type="button" data-aksi="buka-mhs" data-id="${m.id}">${esc(m.nama)}</button></td>
-      <td>${esc(namaSkema(m.skema_kode))}</td><td>${esc(m.perguruan_tinggi || "-")}</td><td>${pill(m.tahap, m.tahap === "Berhenti" ? "bad" : m.tahap === "Selesai" ? "good" : "")}</td>
-      <td class="num">${rp(r.invoice)}</td><td class="num">${rp(r.terbayar)}</td><td class="num">${rp(r.sisaPiutang)}</td>
-      <td class="num">${rp(r.hppDibayar)}</td>
+      <td>${esc(m.perguruan_tinggi || "-")}</td><td>${pill(m.tahap, m.tahap === "Berhenti" ? "bad" : m.tahap === "Selesai" ? "good" : "")}</td>
+      <td>${labelTgl(m.tanggal_daftar)}</td>
+      <td>${m.mulai_kerja ? labelBulan(m.mulai_kerja.slice(0, 7)) : pill("Belum diisi", "muted")}</td>
+      <td class="num">${angka(r.invoice)}</td><td class="num">${angka(r.sisaPiutang)}</td>
     </tr>`;
   }).join("");
   return `
-    <div class="row"><p class="lead" style="margin:0">Klik nama untuk melihat data diri, tabel HPP, dan cicilan.</p><span class="spacer"></span>
+    <div class="row"><p class="lead" style="margin:0">Klik nama untuk melihat data diri, expense, dan cicilan.</p><span class="spacer"></span>
       <button class="btn primary" type="button" data-aksi="buka-modal" data-jenis="tambah-mahasiswa">+ Tambah mahasiswa</button></div>
     <section class="panel">
-      ${data.mahasiswa.length ? `<div class="table-scroll"><table>
-        <thead><tr><th>No. register</th><th>Nama</th><th>Skema</th><th>Perguruan tinggi</th><th>Tahap</th><th class="num">Invoice</th><th class="num">Terbayar</th><th class="num">Sisa piutang</th><th class="num">HPP dibayar</th></tr></thead>
-        <tbody>${baris}</tbody></table></div>` : `<p class="empty">Belum ada mahasiswa. Klik "+ Tambah mahasiswa".</p>`}
+      <div class="filters">
+        <label class="field lebar"><span>Cari no. register / nama</span><input type="search" data-filter="fMhs.cari" value="${esc(f.cari)}" placeholder="contoh: 202612/001 atau Budi"></label>
+        <label class="field"><span>Tahap</span><select data-filter="fMhs.tahap"><option value="">Semua tahap</option>
+          ${TAHAP.map((t) => `<option ${t === f.tahap ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+        <label class="field"><span>Tanggal</span><select data-filter="fMhs.basis">
+          <option value="daftar" ${f.basis === "daftar" ? "selected" : ""}>Tanggal daftar</option>
+          <option value="kerja" ${f.basis === "kerja" ? "selected" : ""}>Mulai kerja</option></select></label>
+        <label class="field"><span>Dari</span><input type="date" data-filter="fMhs.dari" value="${f.dari}"></label>
+        <label class="field"><span>Sampai</span><input type="date" data-filter="fMhs.sampai" value="${f.sampai}"></label>
+        <button class="btn sm" type="button" data-aksi="reset-filter" data-obj="fMhs">Reset</button>
+      </div>
+      <p class="hint" style="margin:10px 0 0">Menampilkan ${list.length} dari ${data.mahasiswa.length} mahasiswa.</p>
+      ${list.length ? `<div class="table-scroll" style="margin-top:8px"><table>
+        <thead><tr><th>No. register</th><th>Nama</th><th>Perguruan tinggi</th><th>Tahap</th><th>Tanggal daftar</th><th>Mulai kerja</th><th class="num">Total piutang</th><th class="num">Sisa piutang</th></tr></thead>
+        <tbody>${baris}</tbody></table></div>`
+        : `<p class="empty">${data.mahasiswa.length ? "Tidak ada mahasiswa yang cocok dengan filter." : 'Belum ada mahasiswa. Klik "+ Tambah mahasiswa".'}</p>`}
     </section>`;
 }
 
@@ -646,15 +698,14 @@ function viewDetailMahasiswa(m) {
     <div class="row"><h1>${esc(m.nama)}</h1><span class="mono">${esc(m.no_register)}</span>
       ${pill(namaSkema(m.skema_kode), "muted")} ${pill(m.tahap)}</div>
     <div class="tiles">
-      ${tile("Invoice (piutang)", rp(r.invoice), `${rp(m.cicilan_nominal)} × ${m.cicilan_bulan} bulan`)}
+      ${tile("Mulai kerja", m.mulai_kerja ? labelBulan(m.mulai_kerja.slice(0, 7)) : "Belum diisi", m.mulai_kerja ? "cicilan ke-1 sebulan setelahnya" : "isi di tab Piutang & cicilan")}
+      ${tile("Total piutang", rp(r.invoice), `${rp(m.cicilan_nominal)} × ${m.cicilan_bulan} kali`)}
       ${tile("Sudah dibayar", rp(r.terbayar), `sisa ${rp(r.sisaPiutang)}`)}
-      ${tile("HPP simulasi", rp(r.hppSimulasi), `realisasi ${rp(r.hppRealisasi)}`)}
-      ${tile("HPP dibayar HCTS", rp(r.hppDibayar), `belum dibayar ${rp(r.hppBelumDibayar)}`)}
-      ${tile("HPP dibayar mahasiswa", rp(r.dibayarMhs), "terpisah dari invoice")}
+      ${tile("Expense", rp(r.hppDibayar), `simulasi ${rp(r.hppSimulasi)}`)}
       ${isOwner() ? tile("Estimasi laba", rp(r.labaRealisasi), `simulasi ${rp(r.labaSimulasi)}`, angkaKelas(r.labaRealisasi)) : ""}
     </div>
     <div class="tabs" role="group" aria-label="Bagian data mahasiswa" style="max-width:520px;margin:0">
-      ${tombolTab("data", "Data diri")}${tombolTab("hpp", "Tabel HPP")}${tombolTab("cicilan", "Piutang & cicilan")}
+      ${tombolTab("data", "Data diri")}${tombolTab("hpp", "Expense")}${tombolTab("cicilan", "Piutang & cicilan")}
     </div>
     ${isi}`;
 }
@@ -680,10 +731,12 @@ function tabDataDiri(m) {
       ${isian("Email mahasiswa", "email", m.email, 'type="email"')}
     </div><datalist id="daftar-pt">${PERGURUAN_TINGGI.map((p) => `<option value="${p}">`).join("")}</datalist><datalist id="daftar-agama">${AGAMA.map((a) => `<option value="${a}">`).join("")}</datalist></section>
     <section class="panel"><h2>Alamat</h2><div class="grid-form">
-      ${isian("Alamat (jalan, RT/RW)", "alamat", m.alamat)}
-      ${isian("Kelurahan/Desa", "kel_desa", m.kel_desa)}
+      ${isian("Negara", "negara", m.negara ?? "Indonesia")}
+      ${isian("Provinsi", "provinsi", m.provinsi ?? "")}
+      ${isian("Kabupaten/Kota", "kota", m.kota)}
       ${isian("Kecamatan", "kecamatan", m.kecamatan)}
-      ${isian("Kota/Kabupaten", "kota", m.kota)}
+      ${isian("Kelurahan/Desa", "kel_desa", m.kel_desa)}
+      ${isian("Jalan, RT/RW", "alamat", m.alamat)}
     </div></section>
     <div class="cols-2">
       <section class="panel"><h2>Pendidikan</h2><div class="grid-form">
@@ -704,7 +757,7 @@ function tabDataDiri(m) {
         ${TAHAP.map((t) => `<option ${t === m.tahap ? "selected" : ""}>${t}</option>`).join("")}</select></label>
       ${isian("Catatan", "catatan", m.catatan)}
     </div>
-    <p class="hint" style="margin:10px 0 0">${adaHppDibayar ? "Skema terkunci karena sudah ada HPP yang dibayar." : "Mengganti skema akan mengisi ulang tabel HPP dan cicilan sesuai templat skema baru."}</p></section>
+    <p class="hint" style="margin:10px 0 0">${adaHppDibayar ? "Skema terkunci karena sudah ada expense yang dibayar." : "Mengganti skema akan mengisi ulang daftar expense (simulasi) dan cicilan sesuai skema baru."}</p></section>
     <div class="row">
       <button class="btn primary" type="submit">Simpan data diri</button>
       <span class="spacer"></span>
@@ -716,40 +769,24 @@ function tabDataDiri(m) {
 
 function tabHPP(m, r) {
   const list = hppMhs(m.id);
-  // Isi satu sel pembayaran: nominal + "tanggal · kas" + tombol bukti, atau label "Belum"
-  const sel = (nominal, tgl, kasId, bukti) => (tgl
-    ? `<span class="mono">${angka(nominal)}</span><span class="formula">${labelTgl(tgl)} · ${esc(namaKas(kasId))}</span>${bukti ? `<div style="margin-top:4px">${tombolBukti(bukti)}</div>` : ""}`
-    : pill("Belum", "muted"));
-  const baris = list.map((h) => {
-    const nilai = h.realisasi ?? null;
-    const selisih = nilai === null ? null : nilai - h.simulasi;
-    const sudahDibayar = h.tanggal_bayar || h.tanggal_bayar_mhs;
-    return `<tr class="${state.sorot === h.id ? "sorot" : ""}">
+  const baris = list.map((h) => `<tr class="${state.sorot === h.id ? "sorot" : ""}">
       <td>${esc(h.nama)}<span class="formula">${h.waktu === "muka" ? "Di muka" : "Dengan termin"}${h.catatan ? " · " + esc(h.catatan) : ""}</span></td>
       <td class="num">${angka(h.simulasi)}</td>
-      <td class="num">${nilai === null ? "-" : angka(nilai)}</td>
-      <td class="num ${selisih > 0 ? "neg" : selisih < 0 ? "pos" : ""}">${selisih === null || selisih === 0 ? "-" : (selisih > 0 ? "+" : "") + angka(selisih)}</td>
-      <td>${sel(h.realisasi, h.tanggal_bayar, h.kas_id, h.bukti)}
-        <div style="margin-top:4px"><button class="btn sm ${h.tanggal_bayar ? "" : "good"}" type="button" data-aksi="buka-modal" data-jenis="ubah-hpp" data-id="${h.id}">${h.tanggal_bayar ? "Ubah" : "Catat"}</button></div></td>
-      <td>${sel(h.bayar_mhs, h.tanggal_bayar_mhs, h.kas_mhs_id, h.bukti_mhs)}
-        <div style="margin-top:4px"><button class="btn sm ${h.tanggal_bayar_mhs ? "" : "good"}" type="button" data-aksi="buka-modal" data-jenis="bayar-mhs" data-id="${h.id}">${h.tanggal_bayar_mhs ? "Ubah" : "Catat"}</button></div></td>
-      <td>${sudahDibayar ? "" : `<button class="btn-del" type="button" data-aksi="hapus-hpp" data-id="${h.id}" aria-label="Hapus komponen ${esc(h.nama)}">&times;</button>`}</td></tr>`;
-  }).join("");
+      <td class="num">${h.tanggal_bayar
+        ? `<span class="mono">${angka(h.realisasi)}</span><span class="formula">${labelTgl(h.tanggal_bayar)} · ${esc(namaKas(h.kas_id))}</span>`
+        : pill("Belum dibayar", "muted")}</td>
+      <td>${h.bukti ? tombolBukti(h.bukti) : ""}</td>
+      <td style="white-space:nowrap"><button class="btn sm ${h.tanggal_bayar ? "" : "good"}" type="button" data-aksi="buka-modal" data-jenis="ubah-hpp" data-id="${h.id}">${h.tanggal_bayar ? "Ubah" : "Catat"}</button>
+        ${h.tanggal_bayar || h.tanggal_bayar_mhs ? "" : `<button class="btn-del" type="button" data-aksi="hapus-hpp" data-id="${h.id}" aria-label="Hapus ${esc(h.nama)}">&times;</button>`}</td></tr>`).join("");
   return `<section class="panel">
-    <div class="row"><h2 style="margin:0">Tabel HPP ${esc(m.nama)}</h2><span class="spacer"></span>
-      <button class="btn soft" type="button" data-aksi="buka-modal" data-jenis="tambah-hpp" data-id="${m.id}">+ Tambah komponen</button></div>
-    <p class="hint" style="margin:8px 0 12px"><strong>Simulasi</strong> = modal dari templat skema, tetap.
-      <strong>Realisasi</strong> = biaya sebenarnya, bisa diubah.
-      <strong>Dibayar HCTS</strong> = uang keluar dari kas perusahaan.
-      <strong>Dibayar mahasiswa</strong> = uang yang ditransfer mahasiswa untuk komponen ini (masuk kas, terpisah dari cicilan).</p>
+    <div class="row"><h2 style="margin:0">Expense ${esc(m.nama)}</h2><span class="spacer"></span>
+      <button class="btn soft" type="button" data-aksi="buka-modal" data-jenis="tambah-hpp" data-id="${m.id}">+ Tambah expense</button></div>
+    <p class="hint" style="margin:8px 0 12px"><strong>Simulasi</strong> = perkiraan biaya. <strong>Realisasi</strong> = biaya yang benar-benar dibayar HCTS (keluar dari kas).</p>
     ${list.length ? `<div class="table-scroll"><table>
-      <thead><tr><th>Komponen</th><th class="num">Simulasi</th><th class="num">Realisasi</th><th class="num">Selisih</th><th>Dibayar HCTS</th><th>Dibayar mahasiswa</th><th></th></tr></thead>
+      <thead><tr><th>Expense</th><th class="num">Simulasi</th><th class="num">Realisasi</th><th>Bukti</th><th></th></tr></thead>
       <tbody>${baris}</tbody>
-      <tfoot><tr><td>Total</td><td class="num">${angka(r.hppSimulasi)}</td><td class="num">${angka(r.hppRealisasi)}</td>
-        <td class="num ${r.hppRealisasi > r.hppSimulasi ? "neg" : ""}">${r.hppRealisasi === r.hppSimulasi ? "-" : (r.hppRealisasi > r.hppSimulasi ? "+" : "") + angka(r.hppRealisasi - r.hppSimulasi)}</td>
-        <td class="mono">${angka(r.hppDibayar)}</td><td class="mono">${angka(r.dibayarMhs)}</td><td></td></tr>
-        <tr><td colspan="7">Total realisasi memakai angka simulasi untuk komponen yang realisasinya belum diisi.</td></tr></tfoot>
-    </table></div>` : `<p class="empty">Belum ada komponen HPP.</p>`}
+      <tfoot><tr><td>Total</td><td class="num">${angka(r.hppSimulasi)}</td><td class="num">${angka(r.hppDibayar)}</td><td colspan="2"></td></tr></tfoot>
+    </table></div>` : `<p class="empty">Belum ada expense.</p>`}
   </section>`;
 }
 
@@ -774,7 +811,7 @@ function tabCicilan(m, r) {
   <section class="panel"><h2>Pengaturan cicilan</h2>
     <form data-form="cicilan" data-id="${m.id}" novalidate>
       <div class="grid-form">
-        <label class="field">Cicilan per bulan (Rp)<input type="number" name="cicilan_nominal" min="1" step="100000" value="${m.cicilan_nominal}" ${sudahBayar ? "disabled" : ""}></label>
+        <label class="field">Cicilan per bulan (Rp)<input type="text" inputmode="numeric" class="uang" name="cicilan_nominal" value="${fmtUang(m.cicilan_nominal)}" ${sudahBayar ? "disabled" : ""}></label>
         <label class="field">Berapa kali cicil<input type="number" name="cicilan_bulan" min="1" max="60" step="1" value="${m.cicilan_bulan}" ${sudahBayar ? "disabled" : ""}></label>
         <label class="field">Mulai kerja (tanggal berapa pun di bulan itu)<input type="date" name="mulai_kerja" value="${m.mulai_kerja || ""}" ${sudahBayar ? "disabled" : ""}></label>
         ${sudahBayar ? "" : `<button class="btn primary" type="submit">Simpan cicilan</button>`}
@@ -810,142 +847,222 @@ function statusPiutang(m) {
   return { adaJadwal: list.length > 0, lunas, berikut };
 }
 
-function tabelPiutang() {
-  const list = data.mahasiswa.filter((m) => m.tahap !== "Berhenti" || terimaMhs(m.id).length);
-  if (!list.length) return `<p class="empty">Belum ada mahasiswa.</p>`;
-  return `<div class="table-scroll"><table>
-    <thead><tr><th>Mahasiswa</th><th class="num">Cicilan / bulan</th><th class="num">Berapa kali</th><th class="num">Total piutang</th>
-      <th>Sudah dibayar</th><th class="num">Sisa</th><th>Cicilan berikutnya</th><th></th></tr></thead>
-    <tbody>${list.map((m) => {
-      const r = ringkasMhs(m), st = statusPiutang(m);
-      const berikut = !st.adaJadwal ? pill("Jadwal belum dibuat", "muted")
-        : !st.berikut ? pill("Lunas", "good")
-        : `ke-${st.berikut.t.ke} · ${labelBulan(st.berikut.t.jatuh_tempo.slice(0, 7))}<div style="margin-top:4px">${pill(st.berikut.r.status, PILL_TAGIHAN[st.berikut.r.status])}</div>`;
-      return `<tr class="${state.sorot === m.id ? "sorot" : ""}">
-        <td><button class="btn-link" type="button" data-aksi="buka-mhs" data-id="${m.id}" data-tab="cicilan">${esc(m.nama)}</button><span class="formula">${esc(m.no_register)}</span></td>
-        <td class="num">${angka(m.cicilan_nominal)}</td><td class="num">${m.cicilan_bulan}×</td><td class="num">${angka(r.invoice)}</td>
-        <td>${st.lunas} dari ${m.cicilan_bulan} kali<span class="formula">${rp(r.terbayar)}</span></td>
-        <td class="num">${angka(r.sisaPiutang)}</td><td>${berikut}</td>
-        <td style="white-space:nowrap">
-          ${st.berikut ? `<button class="btn sm good" type="button" data-aksi="buka-modal" data-jenis="catat-cicilan" data-id="${st.berikut.t.id}">Catat</button>` : ""}
-          <button class="btn sm" type="button" data-aksi="buka-modal" data-jenis="atur-cicilan" data-id="${m.id}">Atur</button></td></tr>`;
-    }).join("")}</tbody></table></div>`;
+// Cicilan yang jatuh tempo di rentang filter, beserta status bayarnya
+function tagihanPeriode() {
+  const f = state.fTerima, hari = hariIni();
+  return data.tagihan
+    .filter((t) => dalamRentangBulan(t.jatuh_tempo, f))
+    .map((t) => ({ t, m: cariMhs(t.mahasiswa_id), r: ringkasTagihan(t, bayarTagihan(t.id), hari) }))
+    .filter((x) => x.m && cocokCari(`${x.m.no_register} ${x.m.nama}`, f.cari))
+    .sort((a, b) => a.t.jatuh_tempo.localeCompare(b.t.jatuh_tempo) || a.m.nama.localeCompare(b.m.nama));
 }
 
 function viewPenerimaan() {
   if (!isOwner()) state.tabTerima = "cicilan"; // penerimaan kas lain khusus owner
-  const tab = state.tabTerima, ym = state.periodeTerima;
+  const tab = state.tabTerima, f = state.fTerima;
   const tombolTab = (k, l) => `<button type="button" data-aksi="tab-terima" data-tab="${k}" aria-pressed="${tab === k}">${l}</button>`;
-  const bulan = data.penerimaan.filter((p) => p.jenis === tab && p.tanggal.startsWith(ym));
-  const total = bulan.reduce((a, p) => a + p.nominal, 0);
-  const tutup = data.periodeTutup.has(ym);
-  const baris = bulan.map((p) => {
-    const m = p.mahasiswa_id ? cariMhs(p.mahasiswa_id) : null;
-    const t = p.tagihan_id ? data.tagihan.find((x) => x.id === p.tagihan_id) : null;
-    return `<tr class="${state.sorot === p.id ? "sorot" : ""}"><td>${labelTgl(p.tanggal)}</td>
-      <td>${tab === "cicilan" ? `${m ? esc(m.nama) : "-"} <span class="formula">cicilan ke-${t ? t.ke : "?"}</span>` : esc(p.keterangan)}</td>
-      <td>${esc(namaKas(p.kas_id))}</td><td class="num">${angka(p.nominal)}</td><td>${tombolBukti(p.bukti)}</td>
-      <td>${tutup ? "" : `<button class="btn-del" type="button" data-aksi="hapus-penerimaan" data-id="${p.id}" aria-label="Hapus penerimaan">&times;</button>`}</td></tr>`;
-  }).join("");
-  const riwayat = `<section class="panel">
-      <div class="row"><h2 style="margin:0">Riwayat ${tab === "cicilan" ? "penerimaan piutang" : "penerimaan kas"}</h2><span class="spacer"></span>${navPeriode(ym, "geser-terima")}</div>
-      ${tutup ? `<p class="hint" style="margin-top:8px">${pill("Periode ditutup", "muted")} Data bulan ini tidak bisa diubah.</p>` : ""}
-      ${bulan.length ? `<div class="table-scroll" style="margin-top:10px"><table>
-        <thead><tr><th>Tanggal</th><th>${tab === "cicilan" ? "Mahasiswa" : "Keterangan"}</th><th>Kas</th><th class="num">Nominal</th><th>Bukti</th><th></th></tr></thead>
-        <tbody>${baris}</tbody><tfoot><tr><td colspan="3">Total ${labelBulan(ym)}</td><td class="num">${angka(total)}</td><td colspan="2"></td></tr></tfoot>
-      </table></div>` : `<p class="empty" style="margin-top:10px">Belum ada penerimaan di ${labelBulan(ym)}.</p>`}
+  const filterBar = (status) => `<div class="filters">
+      ${filterBulan("fTerima.dari", f.dari, "Periode dari")}
+      ${filterBulan("fTerima.sampai", f.sampai, "Sampai")}
+      ${status ? `<label class="field"><span>Status</span><select data-filter="fTerima.status">
+        <option value="">Semua</option>
+        <option value="sudah" ${f.status === "sudah" ? "selected" : ""}>Sudah bayar</option>
+        <option value="belum" ${f.status === "belum" ? "selected" : ""}>Belum bayar</option></select></label>
+        <label class="field lebar"><span>Cari no. register / nama</span><input type="search" data-filter="fTerima.cari" value="${esc(f.cari)}"></label>` : ""}
+      <button class="btn sm" type="button" data-aksi="reset-filter" data-obj="fTerima">Bulan ini</button>
+    </div>`;
+
+  // Riwayat uang masuk (menurut tanggal terima) di rentang yang sama
+  const masuk = data.penerimaan.filter((p) => dalamRentangBulan(p.tanggal, f)
+    && (tab === "cicilan" ? p.jenis === "cicilan" && cocokCari(`${cariMhs(p.mahasiswa_id)?.no_register || ""} ${cariMhs(p.mahasiswa_id)?.nama || ""}`, f.cari)
+                          : !f.jenis || p.jenis === f.jenis));
+  const totalMasuk = masuk.reduce((a, p) => a + p.nominal, 0);
+  const totalJenis = (j) => masuk.filter((p) => p.jenis === j).reduce((a, p) => a + p.nominal, 0);
+  const riwayat = `<section class="panel"><h2>${tab === "cicilan" ? "Riwayat uang cicilan masuk" : "Semua uang masuk"} · ${labelRentang(f)}</h2>
+      ${masuk.length ? `<div class="table-scroll"><table>
+        <thead><tr><th>Tanggal</th>${tab === "cicilan" ? "" : "<th>Jenis</th>"}<th>${tab === "cicilan" ? "Mahasiswa" : "Keterangan"}</th><th>Kas</th><th class="num">Nominal</th><th>Bukti</th><th></th></tr></thead>
+        <tbody>${masuk.map((p) => {
+          const m = p.mahasiswa_id ? cariMhs(p.mahasiswa_id) : null;
+          const t = p.tagihan_id ? data.tagihan.find((x) => x.id === p.tagihan_id) : null;
+          return `<tr class="${state.sorot === p.id ? "sorot" : ""}"><td>${labelTgl(p.tanggal)}</td>
+            ${tab === "cicilan" ? "" : `<td>${p.jenis === "cicilan" ? pill("Cicilan") : pill("Setoran", "muted")}</td>`}
+            <td>${p.jenis === "cicilan" ? `${m ? esc(m.nama) : "-"} <span class="formula">cicilan ke-${t ? t.ke : "?"}${m ? " · " + esc(m.no_register) : ""}</span>` : esc(p.keterangan)}</td>
+            <td>${esc(namaKas(p.kas_id))}</td><td class="num">${angka(p.nominal)}</td><td>${tombolBukti(p.bukti)}</td>
+            <td>${tertutup(p.tanggal) ? "" : `<button class="btn-del" type="button" data-aksi="hapus-penerimaan" data-id="${p.id}" aria-label="Hapus penerimaan">&times;</button>`}</td></tr>`;
+        }).join("")}</tbody>
+        <tfoot><tr><td colspan="${tab === "cicilan" ? 3 : 4}">Total masuk</td><td class="num">${angka(totalMasuk)}</td><td colspan="2"></td></tr></tfoot>
+      </table></div>` : `<p class="empty">Belum ada uang masuk di ${labelRentang(f)}.</p>`}
     </section>`;
 
-  const atas = tab === "cicilan"
-    ? `<section class="panel">
-        <div class="row"><h2 style="margin:0">Piutang per mahasiswa</h2><span class="spacer"></span>
-          <button class="btn primary" type="button" data-aksi="buka-modal" data-jenis="catat-piutang">+ Tambahkan</button></div>
-        <p class="hint" style="margin:8px 0 12px">Piutang = biaya yang ditalangi HCTS dan dicicil mahasiswa (cicilan per bulan × berapa kali).
-          Klik <strong>Catat</strong> untuk mencatat pembayaran, atau <strong>Atur</strong> untuk mengubah cicilan per bulan, berapa kali cicil, dan bulan mulai kerja.</p>
-        ${tabelPiutang()}</section>`
-    : `<section class="panel"><div class="row"><h2 style="margin:0">Penerimaan kas</h2><span class="spacer"></span>
-          <button class="btn primary" type="button" data-aksi="buka-modal" data-jenis="penerimaan-lain">+ Tambahkan</button></div>
-        <p class="hint" style="margin:8px 0 0">Tambah dana ke Kas 1, Kas 2, Kas 3, dst., misalnya setoran awal/modal atau dana dari pihak lain. Tidak dihitung sebagai pendapatan di laba rugi.</p></section>`;
-  if (!isOwner()) return atas + riwayat;
-  return `<div class="tabs" role="group" aria-label="Kategori penerimaan" style="max-width:420px;margin:0">
-      ${tombolTab("cicilan", "Penerimaan piutang")}${tombolTab("lain", "Penerimaan kas")}</div>${atas}${riwayat}`;
+  if (tab === "lain") {
+    return `<div class="tabs" role="group" aria-label="Kategori penerimaan" style="max-width:420px;margin:0">
+        ${tombolTab("cicilan", "Penerimaan piutang")}${tombolTab("lain", "Penerimaan kas")}</div>
+      <section class="panel"><div class="row"><h2 style="margin:0">Penerimaan kas</h2><span class="spacer"></span>
+          <button class="btn primary" type="button" data-aksi="buka-modal" data-jenis="penerimaan-lain">+ Tambah setoran</button></div>
+        <p class="hint" style="margin:8px 0 12px">Semua uang yang masuk ke kas: <strong>cicilan</strong> dari mahasiswa (dicatat di tab Penerimaan piutang)
+          dan <strong>setoran</strong> (setoran awal / tambah dana ke Kas 1, 2, 3). Setoran tidak dihitung sebagai pendapatan di laba rugi.</p>
+        <div class="filters">
+          ${filterBulan("fTerima.dari", f.dari, "Periode dari")}
+          ${filterBulan("fTerima.sampai", f.sampai, "Sampai")}
+          <label class="field"><span>Jenis</span><select data-filter="fTerima.jenis">
+            <option value="">Semua</option>
+            <option value="cicilan" ${f.jenis === "cicilan" ? "selected" : ""}>Cicilan</option>
+            <option value="lain" ${f.jenis === "lain" ? "selected" : ""}>Setoran</option></select></label>
+          <button class="btn sm" type="button" data-aksi="reset-filter" data-obj="fTerima">Bulan ini</button>
+        </div></section>
+      <div class="tiles">
+        ${tile("Cicilan masuk", rp(totalJenis("cicilan")), labelRentang(f))}
+        ${tile("Setoran masuk", rp(totalJenis("lain")), labelRentang(f))}
+        ${tile("Total uang masuk", rp(totalMasuk), f.jenis ? "sesuai filter jenis" : "cicilan + setoran")}
+      </div>${riwayat}`;
+  }
+
+  // Rekap piutang: berapa mahasiswa yang harus bayar di periode ini, berapa yang sudah/belum
+  const semua = tagihanPeriode();
+  const sudah = semua.filter((x) => x.r.sisa <= 0), belum = semua.filter((x) => x.r.sisa > 0);
+  const tampil = f.status === "sudah" ? sudah : f.status === "belum" ? belum : semua;
+  const jumlahMhs = (list) => new Set(list.map((x) => x.m.id)).size;
+  const tanpaJadwal = data.mahasiswa.filter((m) => !m.mulai_kerja && !["Selesai", "Berhenti"].includes(m.tahap));
+  const totalTagihan = semua.reduce((a, x) => a + x.t.nominal, 0), totalBayar = semua.reduce((a, x) => a + x.r.terbayar, 0);
+  const baris = tampil.map(({ t, m, r }) => `<tr>
+      <td><button class="btn-link" type="button" data-aksi="buka-mhs" data-id="${m.id}" data-tab="cicilan">${esc(m.nama)}</button><span class="formula">${esc(m.no_register)}</span></td>
+      <td>${labelBulan(t.jatuh_tempo.slice(0, 7))}</td><td>ke-${t.ke} dari ${m.cicilan_bulan}</td>
+      <td class="num">${angka(t.nominal)}</td><td class="num">${angka(r.terbayar)}</td>
+      <td>${pill(r.sisa <= 0 ? "Sudah bayar" : r.status, r.sisa <= 0 ? "good" : PILL_TAGIHAN[r.status])}</td>
+      <td>${r.sisa > 0 ? `<button class="btn sm good" type="button" data-aksi="buka-modal" data-jenis="catat-cicilan" data-id="${t.id}">Catat</button>` : ""}</td></tr>`).join("");
+  return `${isOwner() ? `<div class="tabs" role="group" aria-label="Kategori penerimaan" style="max-width:420px;margin:0">
+      ${tombolTab("cicilan", "Penerimaan piutang")}${tombolTab("lain", "Penerimaan kas")}</div>` : ""}
+    <section class="panel">
+      <div class="row"><h2 style="margin:0">Rekap cicilan · ${labelRentang(f)}</h2><span class="spacer"></span>
+        <button class="btn primary" type="button" data-aksi="buka-modal" data-jenis="catat-piutang">+ Tambahkan</button></div>
+      <div style="margin-top:12px">${filterBar(true)}</div>
+    </section>
+    <div class="tiles">
+      ${tile("Mahasiswa yang harus bayar", angka(jumlahMhs(semua)), `${semua.length} cicilan jatuh tempo`)}
+      ${tile("Sudah bayar", angka(sudah.length), "cicilan lunas", "pos")}
+      ${tile("Belum bayar", angka(belum.length), "cicilan belum lunas", belum.length ? "neg" : "")}
+      ${tile("Uang cicilan", rp(totalBayar), `dari ${rp(totalTagihan)}`)}
+    </div>
+    <section class="panel">
+      ${tampil.length ? `<div class="table-scroll"><table>
+        <thead><tr><th>Mahasiswa</th><th>Periode</th><th>Cicilan</th><th class="num">Tagihan</th><th class="num">Sudah dibayar</th><th>Status</th><th></th></tr></thead>
+        <tbody>${baris}</tbody></table></div>`
+        : `<p class="empty">Tidak ada cicilan ${f.status === "sudah" ? "yang sudah dibayar" : f.status === "belum" ? "yang belum dibayar" : "yang jatuh tempo"} di ${labelRentang(f)}.</p>`}
+      ${tanpaJadwal.length ? `<p class="hint" style="margin:12px 0 0">${tanpaJadwal.length} mahasiswa belum punya jadwal cicilan karena bulan mulai kerja belum diisi:
+        ${tanpaJadwal.map((m) => `<button class="btn-link" type="button" data-aksi="buka-modal" data-jenis="atur-cicilan" data-id="${m.id}">${esc(m.nama)}</button>`).join(", ")}</p>` : ""}
+    </section>
+    ${riwayat}`;
 }
 
-/* ---------- Operasional ---------- */
-function opsTetapBulan(ym) {
-  const x = data.opsTetap.find((o) => o.berlaku_mulai.slice(0, 7) <= ym); // urut terbaru dulu
-  return x ? x.nominal : 0;
-}
-// Semua uang keluar dari kas di satu bulan: operasional tambahan + HPP dibayar HCTS
-function uangKeluarBulan(ym) {
-  const ops = data.pengeluaran.filter((x) => x.tanggal.startsWith(ym)).map((x) => ({
+/* ---------- Pengeluaran ---------- */
+// Semua uang keluar dari kas: operasional + expense mahasiswa yang dibayar HCTS
+function uangKeluar(f) {
+  const ops = data.pengeluaran.filter((x) => dalamRentangBulan(x.tanggal, f)).map((x) => ({
     id: x.id, tgl: x.tanggal, kategori: "Operasional", ket: x.keterangan, kas: x.kas_id, n: x.nominal, bukti: x.bukti, jenis: "ops" }));
-  const mhs = data.hpp.filter((h) => h.tanggal_bayar && h.tanggal_bayar.startsWith(ym)).map((h) => ({
-    id: h.id, tgl: h.tanggal_bayar, kategori: "Mahasiswa", ket: `${h.nama} — ${cariMhs(h.mahasiswa_id)?.nama || ""}`,
-    kas: h.kas_id, n: h.realisasi, bukti: h.bukti, jenis: "mhs", mId: h.mahasiswa_id }));
-  return [...ops, ...mhs].sort((a, b) => a.tgl.localeCompare(b.tgl) || a.kategori.localeCompare(b.kategori));
+  const mhs = data.hpp.filter((h) => h.tanggal_bayar && dalamRentangBulan(h.tanggal_bayar, f)).map((h) => {
+    const m = cariMhs(h.mahasiswa_id);
+    return { id: h.id, tgl: h.tanggal_bayar, kategori: "Mahasiswa", ket: `${h.nama} — ${m?.nama || ""}`, cari: `${m?.no_register || ""} ${m?.nama || ""} ${h.nama}`,
+             kas: h.kas_id, n: h.realisasi, bukti: h.bukti, jenis: "mhs", mId: h.mahasiswa_id };
+  });
+  return [...ops, ...mhs]
+    .filter((x) => (!f.kategori || x.jenis === f.kategori) && cocokCari(x.cari || x.ket, f.cari))
+    .sort((a, b) => a.tgl.localeCompare(b.tgl) || a.kategori.localeCompare(b.kategori));
 }
 
 function viewPengeluaran() {
-  const ym = state.periodeOps;
-  const tutup = data.periodeTutup.has(ym);
-  const list = uangKeluarBulan(ym);
+  const f = state.fKeluar;
+  const list = uangKeluar(f);
   const totOps = list.filter((x) => x.jenis === "ops").reduce((a, x) => a + x.n, 0);
   const totMhs = list.filter((x) => x.jenis === "mhs").reduce((a, x) => a + x.n, 0);
-  const tetap = opsTetapBulan(ym);
   return `
+  <section class="panel">
+    <div class="row"><h2 style="margin:0">Pengeluaran · ${labelRentang(f)}</h2><span class="spacer"></span>
+      <button class="btn primary" type="button" data-aksi="buka-modal" data-jenis="tambah-pengeluaran">+ Tambahkan</button></div>
+    <div class="filters" style="margin-top:12px">
+      ${filterBulan("fKeluar.dari", f.dari, "Periode dari")}
+      ${filterBulan("fKeluar.sampai", f.sampai, "Sampai")}
+      <label class="field"><span>Kategori</span><select data-filter="fKeluar.kategori">
+        <option value="">Semua</option>
+        <option value="mhs" ${f.kategori === "mhs" ? "selected" : ""}>Mahasiswa</option>
+        <option value="ops" ${f.kategori === "ops" ? "selected" : ""}>Operasional</option></select></label>
+      <label class="field lebar"><span>Cari keterangan / mahasiswa</span><input type="search" data-filter="fKeluar.cari" value="${esc(f.cari)}"></label>
+      <button class="btn sm" type="button" data-aksi="reset-filter" data-obj="fKeluar">Bulan ini</button>
+    </div>
+  </section>
   <div class="tiles">
-    ${isOwner() ? tile(`Operasional tetap ${labelBulan(ym)}`, rp(tetap), "angka tetap per bulan") : ""}
-    ${tile("Operasional", rp(totOps), "dari kas")}
-    ${tile("Mahasiswa", rp(totMhs), "biaya mahasiswa, dari kas")}
-    ${tile("Total keluar dari kas", rp(totOps + totMhs), labelBulan(ym))}
+    ${f.kategori !== "ops" ? tile("Mahasiswa", rp(totMhs), "expense dibayar HCTS") : ""}
+    ${f.kategori !== "mhs" ? tile("Operasional", rp(totOps), "di luar biaya mahasiswa") : ""}
+    ${tile("Total keluar", rp(totOps + totMhs), labelRentang(f))}
   </div>
   <section class="panel">
-    <div class="row"><h2 style="margin:0">Semua uang keluar</h2>
-      <button class="btn primary sm" type="button" data-aksi="buka-modal" data-jenis="tambah-pengeluaran">+ Tambahkan</button>
-      ${isOwner() ? `<button class="btn soft sm" type="button" data-aksi="buka-modal" data-jenis="ops-tetap">Operasional tetap</button>` : ""}
-      <span class="spacer"></span>${navPeriode(ym, "geser-ops")}</div>
-    ${tutup ? `<p class="hint" style="margin-top:8px">${pill("Periode ditutup", "muted")} Data bulan ini tidak bisa diubah.</p>` : ""}
-    ${list.length ? `<div class="table-scroll" style="margin-top:10px"><table>
+    ${list.length ? `<div class="table-scroll"><table>
       <thead><tr><th>Tanggal</th><th>Kategori</th><th>Keterangan</th><th>Kas</th><th class="num">Nominal</th><th>Bukti</th><th></th></tr></thead>
       <tbody>${list.map((x) => `<tr class="${state.sorot === x.id ? "sorot" : ""}"><td>${labelTgl(x.tgl)}</td>
         <td>${pill(x.kategori, x.jenis === "mhs" ? "" : "muted")}</td><td>${esc(x.ket)}</td>
         <td>${esc(namaKas(x.kas))}</td><td class="num">${angka(x.n)}</td><td>${tombolBukti(x.bukti)}</td>
         <td>${x.jenis === "mhs"
           ? `<button class="btn sm" type="button" data-aksi="buka-mhs" data-id="${x.mId}" data-tab="hpp">Buka</button>`
-          : tutup ? "" : `<button class="btn-del" type="button" data-aksi="hapus-pengeluaran" data-id="${x.id}" aria-label="Hapus pengeluaran">&times;</button>`}</td></tr>`).join("")}</tbody>
-      <tfoot><tr><td colspan="4">Total keluar dari kas</td><td class="num">${angka(totOps + totMhs)}</td><td colspan="2"></td></tr></tfoot></table></div>`
-      : `<p class="empty" style="margin-top:10px">Belum ada uang keluar di ${labelBulan(ym)}. Klik "+ Tambahkan" untuk mencatat.</p>`}
+          : tertutup(x.tgl) ? "" : `<button class="btn-del" type="button" data-aksi="hapus-pengeluaran" data-id="${x.id}" aria-label="Hapus pengeluaran">&times;</button>`}</td></tr>`).join("")}</tbody>
+      <tfoot><tr><td colspan="4">Total keluar</td><td class="num">${angka(totOps + totMhs)}</td><td colspan="2"></td></tr></tfoot></table></div>`
+      : `<p class="empty">Tidak ada pengeluaran di ${labelRentang(f)}${f.kategori || f.cari ? " yang cocok dengan filter" : ""}.</p>`}
   </section>`;
 }
 
 /* ---------- Kas & saldo ---------- */
+// Semua mutasi satu kas: + masuk (debet), − keluar (kredit)
+function mutasiKas(kasId) {
+  const nm = (id) => cariMhs(id)?.nama || "";
+  return [
+    ...data.penerimaan.filter((p) => p.kas_id === kasId).map((p) => ({
+      tgl: p.tanggal, ket: p.jenis === "cicilan" ? `Cicilan ${nm(p.mahasiswa_id)}` : p.keterangan, n: p.nominal })),
+    ...data.hpp.filter((h) => h.kas_mhs_id === kasId && h.tanggal_bayar_mhs).map((h) => ({
+      tgl: h.tanggal_bayar_mhs, ket: `Mahasiswa bayar ${h.nama} — ${nm(h.mahasiswa_id)}`, n: h.bayar_mhs })),
+    ...data.hpp.filter((h) => h.kas_id === kasId && h.tanggal_bayar).map((h) => ({
+      tgl: h.tanggal_bayar, ket: `Expense ${h.nama} — ${nm(h.mahasiswa_id)}`, n: -h.realisasi })),
+    ...data.pengeluaran.filter((e) => e.kas_id === kasId).map((e) => ({ tgl: e.tanggal, ket: e.keterangan, n: -e.nominal }))
+  ].sort((a, b) => a.tgl.localeCompare(b.tgl));
+}
+// Ringkasan satu kas untuk rentang tanggal: saldo awal periode, total masuk/keluar, saldo akhir
+function ringkasKasPeriode(k, f) {
+  const semua = mutasiKas(k.id);
+  const sebelum = semua.filter((x) => f.dari && x.tgl < f.dari).reduce((a, x) => a + x.n, 0);
+  const dalam = semua.filter((x) => (!f.dari || x.tgl >= f.dari) && (!f.sampai || x.tgl <= f.sampai));
+  const masuk = dalam.filter((x) => x.n > 0).reduce((a, x) => a + x.n, 0);
+  const keluar = dalam.filter((x) => x.n < 0).reduce((a, x) => a - x.n, 0);
+  const awal = Number(k.saldo_awal) + sebelum;
+  return { awal, masuk, keluar, akhir: awal + masuk - keluar, dalam };
+}
+function filterTanggalKas() {
+  const f = state.fKas;
+  return `<div class="filters">
+    <label class="field"><span>Dari tanggal</span><input type="date" data-filter="fKas.dari" value="${f.dari}"></label>
+    <label class="field"><span>Sampai tanggal</span><input type="date" data-filter="fKas.sampai" value="${f.sampai}"></label>
+    <button class="btn sm" type="button" data-aksi="reset-filter" data-obj="fKas">Bulan ini</button>
+  </div>`;
+}
 function viewKas() {
+  const f = state.fKas;
   const grup = Object.entries(JENIS_KAS).map(([j, label]) => {
-    const list = data.kas.filter((k) => k.jenis === j);
-    const total = list.reduce((a, k) => a + Number(k.saldo), 0);
+    const list = data.kas.filter((k) => k.jenis === j).map((k) => ({ k, x: ringkasKasPeriode(k, f) }));
+    const tot = list.reduce((a, { x }) => ({ awal: a.awal + x.awal, masuk: a.masuk + x.masuk, keluar: a.keluar + x.keluar, akhir: a.akhir + x.akhir }),
+                            { awal: 0, masuk: 0, keluar: 0, akhir: 0 });
     return `<section class="panel"><h2>${label}</h2>
       ${list.length ? `<div class="table-scroll"><table>
-        <thead><tr><th>Nama kas</th><th class="num">Saldo awal</th><th class="num">Masuk</th><th class="num">Keluar</th><th class="num">Saldo</th><th></th></tr></thead>
-        <tbody>${list.map((k) => `<tr class="${state.sorot === k.id ? "sorot" : ""}"><td>${esc(k.nama)} ${k.aktif ? "" : pill("Nonaktif", "muted")}</td>
-          <td class="num">${angka(k.saldo_awal)}</td><td class="num">${angka(k.masuk)}</td><td class="num">${angka(k.keluar)}</td>
-          <td class="num ${angkaKelas(k.saldo)}"><strong>${angka(k.saldo)}</strong></td>
+        <thead><tr><th>Nama kas</th><th class="num">Saldo awal periode</th><th class="num">Masuk (debet)</th><th class="num">Keluar (kredit)</th><th class="num">Saldo akhir</th><th></th></tr></thead>
+        <tbody>${list.map(({ k, x }) => `<tr class="${state.sorot === k.id ? "sorot" : ""}"><td>${esc(k.nama)} ${k.aktif ? "" : pill("Nonaktif", "muted")}</td>
+          <td class="num">${angka(x.awal)}</td><td class="num pos">${angka(x.masuk)}</td><td class="num neg">${angka(x.keluar)}</td>
+          <td class="num ${angkaKelas(x.akhir)}"><strong>${angka(x.akhir)}</strong></td>
           <td style="white-space:nowrap"><button class="btn sm" type="button" data-aksi="buka-modal" data-jenis="riwayat-kas" data-id="${k.id}">Riwayat</button>
             <button class="btn sm" type="button" data-aksi="buka-modal" data-jenis="ubah-kas" data-id="${k.id}">Ubah</button></td></tr>`).join("")}</tbody>
-        <tfoot><tr><td colspan="4">Total ${label.toLowerCase()}</td><td class="num ${angkaKelas(total)}">${angka(total)}</td><td></td></tr></tfoot>
+        <tfoot><tr><td>Total</td><td class="num">${angka(tot.awal)}</td><td class="num">${angka(tot.masuk)}</td><td class="num">${angka(tot.keluar)}</td>
+          <td class="num ${angkaKelas(tot.akhir)}">${angka(tot.akhir)}</td><td></td></tr></tfoot>
       </table></div>` : `<p class="empty">Belum ada ${label.toLowerCase()}.</p>`}</section>`;
   }).join("");
-  return `<p class="note">Saldo = saldo awal + penerimaan − (HPP dibayar + pengeluaran tambahan). Bertambah otomatis setiap ada penerimaan;
-    untuk penyesuaian manual, catat di Penerimaan kas → Penerimaan lain, atau ubah saldo awal.</p>
-    ${grup}
-    <section class="panel"><h2>Tambah kas / sumber dana</h2>
-      <form data-form="tambah-kas" novalidate><div class="grid-form">
-        <label class="field"><span>Nama kas${W}</span><input name="nama" placeholder="contoh: Kas 3 atau Bank BCA"></label>
-        <label class="field"><span>Jenis</span><select name="jenis">${Object.entries(JENIS_KAS).map(([j, l]) => `<option value="${j}">${l}</option>`).join("")}</select></label>
-        <label class="field"><span>Saldo awal (Rp)</span><input type="number" name="saldo_awal" step="100000" value="0"></label>
-        <button class="btn primary" type="submit">Tambah kas</button>
-      </div><p class="form-error" data-error></p></form>
-    </section>`;
+  return `<section class="panel"><div class="row"><h2 style="margin:0">Periode</h2><span class="spacer"></span>
+      <button class="btn soft sm" type="button" data-aksi="buka-modal" data-jenis="tambah-kas">+ Tambah kas</button></div>
+      <div style="margin-top:12px">${filterTanggalKas()}</div>
+      <p class="hint" style="margin:10px 0 0">Masuk (debet) = cicilan & penerimaan kas. Keluar (kredit) = expense mahasiswa & pengeluaran operasional.</p></section>
+    ${grup}`;
 }
 
 /* ---------- Laba rugi ---------- */
@@ -958,8 +1075,8 @@ function viewLabaRugi() {
   const perBulan = data.lr.map((b) => {
     const ym = b.periode.slice(0, 7);
     const bisaTutup = owner && !b.final && ym < bulanIni();
-    return `<tr><td>${labelBulan(ym)}</td><td class="num">${angka(b.pendapatan)}</td><td class="num">${angka(b.pembayaran_mhs)}</td><td class="num">${angka(b.hpp)}</td>
-      <td class="num">${angka(b.operasional_tetap)}</td><td class="num">${angka(b.operasional_lain)}</td>
+    return `<tr><td>${labelBulan(ym)}</td><td class="num">${angka(b.pendapatan + b.pembayaran_mhs)}</td><td class="num">${angka(b.hpp)}</td>
+      <td class="num">${angka(b.operasional_tetap + b.operasional_lain)}</td>
       <td class="num ${angkaKelas(b.laba_bersih)}"><strong>${angka(b.laba_bersih)}</strong></td><td class="num">${angka(b.penerimaan_lain)}</td>
       <td>${b.final ? pill("Final", "good") : bisaTutup
         ? `<button class="btn sm" type="button" data-aksi="tutup-periode" data-periode="${ym}">Setujui & tutup</button>` : pill("Terbuka", "muted")}</td></tr>`;
@@ -979,72 +1096,36 @@ function viewLabaRugi() {
   <div class="cols-2">
     <section class="panel"><h2>Laba rugi ${labelBulan(dari)}${dari !== sampai ? " – " + labelBulan(sampai) : ""}</h2>
       <table class="pl"><tbody>
-        ${baris("Cicilan masuk", t.pendapatan, "indent", "menurut tanggal terima")}
-        ${baris("Pembayaran HPP oleh mahasiswa", t.pembayaran_mhs, "indent", "terpisah dari cicilan")}
-        ${baris("Total pendapatan", t.pendapatan + t.pembayaran_mhs, "subtotal")}
-        ${baris("HPP dibayar", -t.hpp, "indent", "realisasi, menurut tanggal bayar")}
+        ${baris("Pendapatan (cicilan masuk)", t.pendapatan + t.pembayaran_mhs, "", "menurut tanggal terima")}
+        ${baris("Expense mahasiswa", -t.hpp, "indent", "realisasi, menurut tanggal bayar")}
         ${baris("Laba kotor", t.laba_kotor, "subtotal")}
-        ${baris("Operasional tetap", -t.operasional_tetap, "indent")}
-        ${baris("Operasional tambahan", -t.operasional_lain, "indent")}
+        ${baris("Pengeluaran operasional", -(t.operasional_tetap + t.operasional_lain), "indent")}
         ${baris("Laba bersih", t.laba_bersih, "total")}
       </tbody></table>
     </section>
     <section class="panel"><h2>Arus dana</h2>
       <table class="pl"><tbody>
-        ${baris("Cicilan masuk", t.pendapatan, "indent")}
-        ${baris("Pembayaran HPP oleh mahasiswa", t.pembayaran_mhs, "indent")}
-        ${baris("Penerimaan lain (tambah dana)", t.penerimaan_lain, "indent")}
+        ${baris("Cicilan masuk", t.pendapatan + t.pembayaran_mhs, "indent")}
+        ${baris("Penerimaan kas (setoran, dll.)", t.penerimaan_lain, "indent")}
         ${baris("Total dana masuk", t.danaMasuk, "subtotal")}
-        ${baris("HPP dibayar", -t.hpp, "indent")}
-        ${baris("Operasional (tetap + tambahan)", -(t.operasional_tetap + t.operasional_lain), "indent")}
+        ${baris("Expense mahasiswa", -t.hpp, "indent")}
+        ${baris("Pengeluaran operasional", -(t.operasional_tetap + t.operasional_lain), "indent")}
         ${baris("Total dana keluar", -t.danaKeluar, "subtotal")}
         ${baris("Selisih dana", t.danaMasuk - t.danaKeluar, "total")}
       </tbody></table>
-      <p class="note" style="margin-top:12px">HPP banyak dibayar <em>sebelum</em> mahasiswa berangkat, sedangkan cicilan baru masuk setelah mereka bekerja.
-        Selisih minus berarti dana dari penerimaan lain/modal dipakai untuk menalangi biaya tersebut.</p>
+      <p class="note" style="margin-top:12px">Expense banyak dibayar <em>sebelum</em> mahasiswa berangkat, sedangkan cicilan baru masuk setelah mereka bekerja.
+        Selisih minus berarti dana dari penerimaan kas/setoran dipakai untuk menalangi biaya tersebut.</p>
     </section>
   </div>
   <section class="panel"><h2>Per bulan</h2>
     <div class="table-scroll"><table>
-      <thead><tr><th>Bulan</th><th class="num">Cicilan</th><th class="num">Bayar mhs</th><th class="num">HPP</th><th class="num">Ops tetap</th><th class="num">Ops tambahan</th><th class="num">Laba bersih</th><th class="num">Dana lain</th><th>Status</th></tr></thead>
+      <thead><tr><th>Bulan</th><th class="num">Cicilan masuk</th><th class="num">Expense</th><th class="num">Operasional</th><th class="num">Laba bersih</th><th class="num">Penerimaan kas</th><th>Status</th></tr></thead>
       <tbody>${perBulan}</tbody>
-      <tfoot><tr><td>Total</td><td class="num">${angka(t.pendapatan)}</td><td class="num">${angka(t.pembayaran_mhs)}</td><td class="num">${angka(t.hpp)}</td><td class="num">${angka(t.operasional_tetap)}</td>
-        <td class="num">${angka(t.operasional_lain)}</td><td class="num ${angkaKelas(t.laba_bersih)}">${angka(t.laba_bersih)}</td><td class="num">${angka(t.penerimaan_lain)}</td><td></td></tr></tfoot>
+      <tfoot><tr><td>Total</td><td class="num">${angka(t.pendapatan + t.pembayaran_mhs)}</td><td class="num">${angka(t.hpp)}</td>
+        <td class="num">${angka(t.operasional_tetap + t.operasional_lain)}</td><td class="num ${angkaKelas(t.laba_bersih)}">${angka(t.laba_bersih)}</td><td class="num">${angka(t.penerimaan_lain)}</td><td></td></tr></tfoot>
     </table></div>
     <p class="hint" style="margin:10px 0 0">${owner ? "Bulan yang sudah lewat bisa disetujui & ditutup. Setelah ditutup, data uang di bulan itu tidak bisa diubah." : "Hanya product owner yang bisa menutup periode."}</p>
   </section>`}`;
-}
-
-/* ---------- Templat HPP per skema ---------- */
-function barisTemplat(k = { nama: "", anggaran: 0, waktu: "muka" }) {
-  return `<tr><td><input type="text" name="nama" value="${esc(k.nama)}" aria-label="Keterangan" placeholder="Nama komponen"></td>
-    <td><input type="number" name="anggaran" value="${k.anggaran}" min="0" step="100000" aria-label="Anggaran"></td>
-    <td><select name="waktu" aria-label="Waktu bayar"><option value="muka" ${k.waktu === "muka" ? "selected" : ""}>Di muka</option><option value="kemudian" ${k.waktu === "kemudian" ? "selected" : ""}>Dengan termin</option></select></td>
-    <td><button class="btn-del" type="button" data-aksi="hapus-baris-hpp" aria-label="Hapus baris">&times;</button></td></tr>`;
-}
-function viewTemplat() {
-  const form = (s) => {
-    const total = s.komponen.reduce((a, k) => a + k.anggaran, 0);
-    return `<section class="panel"><h2>Skema ${esc(s.nama)}</h2>
-      <form data-form="templat" data-skema="${s.kode}" novalidate>
-        <div class="table-scroll"><table>
-          <thead><tr><th>Keterangan</th><th class="num" style="width:160px">Anggaran (Rp)</th><th style="width:140px">Waktu bayar</th><th style="width:36px"></th></tr></thead>
-          <tbody data-baris>${s.komponen.map(barisTemplat).join("")}</tbody>
-          <tfoot><tr><td>Total tersimpan</td><td class="num">${angka(total)}</td><td colspan="2"></td></tr></tfoot>
-        </table></div>
-        <div class="grid-form" style="margin-top:14px">
-          <label class="field">Cicilan default per bulan (Rp)<input type="number" name="cicilanNominal" min="1" step="100000" value="${s.cicilan_nominal}"></label>
-          <label class="field">Default berapa kali cicil<input type="number" name="cicilanBulan" min="1" max="60" step="1" value="${s.cicilan_bulan}"></label>
-        </div>
-        <div class="row" style="margin-top:14px">
-          <button class="btn soft" type="button" data-aksi="tambah-baris-hpp">+ Tambah komponen</button>
-          <button class="btn primary" type="submit">Simpan skema ${esc(s.nama)}</button>
-        </div>
-        <p class="form-error" data-error></p>
-      </form></section>`;
-  };
-  return `<p class="note">Templat dipakai sebagai isian awal (simulasi) saat mahasiswa baru diinput. Mengubah templat tidak mengubah tabel HPP mahasiswa yang sudah ada.</p>
-    ${Object.values(data.skema).map(form).join("")}`;
 }
 
 /* ---------- Pengguna (owner) ---------- */
@@ -1069,7 +1150,7 @@ function viewPengguna() {
 
 const HALAMAN = {
   "ringkasan": viewRingkasan, "mahasiswa": viewMahasiswa, "penerimaan": viewPenerimaan, "pengeluaran": viewPengeluaran,
-  "kas": viewKas, "laba-rugi": viewLabaRugi, "templat": viewTemplat, "pengguna": viewPengguna
+  "kas": viewKas, "laba-rugi": viewLabaRugi, "pengguna": viewPengguna
 };
 
 /* =========================================================
@@ -1104,53 +1185,32 @@ function viewModal() {
         </div>
         <label class="field"><span>Input dari perguruan tinggi</span><input name="perguruan_tinggi" list="daftar-pt-baru" placeholder="pilih atau ketik">
           <datalist id="daftar-pt-baru">${PERGURUAN_TINGGI.map((p) => `<option value="${p}">`).join("")}</datalist></label>
-        <p class="note">No. register, tabel HPP, dan cicilan dibuat otomatis dari templat skema. Data diri lainnya diisi di halaman berikutnya.</p>
+        <p class="note">No. register, daftar expense (simulasi), dan cicilan 10 kali dibuat otomatis. Data diri lainnya diisi di halaman berikutnya.</p>
       </div>${kakiModal("Simpan & lengkapi data")}</form>`);
   }
   if (md.jenis === "tambah-hpp") {
     const m = cariMhs(md.id);
-    return kerangkaModal(`Tambah komponen HPP — ${m.nama}`, `<form data-form="tambah-hpp" data-id="${m.id}" novalidate>
+    return kerangkaModal(`Tambah expense — ${m.nama}`, `<form data-form="tambah-hpp" data-id="${m.id}" novalidate>
       <div class="modal-body">
-        <label class="field"><span>Nama komponen${W}</span><input name="nama" placeholder="contoh: Biaya legalisir"></label>
+        <label class="field"><span>Nama expense${W}</span><input name="nama" placeholder="contoh: Biaya legalisir"></label>
         <div class="grid-form">
-          <label class="field"><span>Simulasi (Rp)${W}</span><input type="number" name="simulasi" min="0" step="100000" value="0"></label>
+          <label class="field"><span>Simulasi (Rp)${W}</span><input type="text" inputmode="numeric" class="uang" name="simulasi" value="0"></label>
           <label class="field"><span>Waktu bayar</span><select name="waktu"><option value="muka">Di muka</option><option value="kemudian">Dengan termin</option></select></label>
         </div>
         <p class="note">Angka simulasi tidak bisa diubah setelah disimpan. Biaya sebenarnya dicatat di kolom realisasi.</p>
-      </div>${kakiModal("Tambah komponen")}</form>`);
-  }
-  if (md.jenis === "bayar-mhs") {
-    const h = data.hpp.find((x) => x.id === md.id);
-    const m = cariMhs(h.mahasiswa_id);
-    const kunci = tertutup(h.tanggal_bayar_mhs);
-    const kasDefault = h.kas_mhs_id || (data.kas.find((k) => k.jenis === "mahasiswa" && k.aktif) || kasAktif()[0] || {}).id;
-    return kerangkaModal(`Pembayaran mahasiswa: ${h.nama}`, `<form data-form="bayar-mhs" data-id="${h.id}" novalidate>
-      <div class="modal-body">
-        <div class="summary-box"><dl class="info-list"><dt>Mahasiswa</dt><dd>${esc(m.nama)}</dd>
-          <dt>Simulasi</dt><dd class="mono">${rp(h.simulasi)}</dd>
-          <dt>Realisasi</dt><dd class="mono">${h.realisasi === null ? "-" : rp(h.realisasi)}</dd></dl></div>
-        ${kunci ? `<div class="flash err">Periode ${labelBulan(h.tanggal_bayar_mhs.slice(0, 7))} sudah ditutup, jadi pembayaran ini tidak bisa diubah.</div>` : ""}
-        <div class="grid-form">
-          <label class="field"><span>Nominal diterima (Rp)${W}</span><input type="number" name="bayar_mhs" min="1" step="100000" value="${h.bayar_mhs ?? h.realisasi ?? h.simulasi}"></label>
-          <label class="field"><span>Tanggal terima</span><input type="date" name="tanggal_bayar_mhs" value="${h.tanggal_bayar_mhs || hariIni()}"></label>
-        </div>
-        <label class="field"><span>Masuk ke kas${W}</span><select name="kas_mhs_id">${opsiKas(kasDefault)}</select></label>
-        ${h.bukti_mhs ? `<p class="note">Bukti tersimpan: ${tombolBukti(h.bukti_mhs)}</p>` : ""}
-        ${inputBukti(!!h.bukti_mhs)}
-        <p class="note">Uang ini terpisah dari cicilan (tidak mengurangi invoice). Kosongkan tanggal terima untuk membatalkan pembayaran.</p>
-      </div>${kunci ? `<div class="modal-foot"><button class="btn" type="button" data-aksi="tutup-modal">Tutup</button></div>` : kakiModal("Simpan")}</form>`);
+      </div>${kakiModal("Tambah expense")}</form>`);
   }
   if (md.jenis === "ubah-hpp") {
     const h = data.hpp.find((x) => x.id === md.id);
     const m = cariMhs(h.mahasiswa_id);
     const kunci = tertutup(h.tanggal_bayar);
-    return kerangkaModal(`Dibayar HCTS: ${h.nama} — ${m.nama}`, `<form data-form="ubah-hpp" data-id="${h.id}" novalidate>
+    return kerangkaModal(`Expense: ${h.nama} — ${m.nama}`, `<form data-form="ubah-hpp" data-id="${h.id}" novalidate>
       <div class="modal-body">
         <div class="summary-box"><dl class="info-list"><dt>Simulasi (tetap)</dt><dd class="mono">${rp(h.simulasi)}</dd>
           <dt>Waktu bayar</dt><dd>${h.waktu === "muka" ? "Di muka" : "Dengan termin"}</dd></dl></div>
         ${kunci ? `<div class="flash err">Periode ${labelBulan(h.tanggal_bayar.slice(0, 7))} sudah ditutup, jadi pembayaran ini tidak bisa diubah.</div>` : ""}
         <div class="grid-form">
-          <label class="field"><span>Realisasi (Rp)${W}</span><input type="number" name="realisasi" min="0" step="100000" value="${h.realisasi ?? h.simulasi}"></label>
+          <label class="field"><span>Realisasi (Rp)${W}</span><input type="text" inputmode="numeric" class="uang" name="realisasi" value="${fmtUang(h.realisasi ?? h.simulasi)}"></label>
           <label class="field"><span>Tanggal bayar</span><input type="date" name="tanggal_bayar" value="${h.tanggal_bayar || hariIni()}"></label>
         </div>
         <label class="field"><span>Dibayar dari kas</span><select name="kas_id">${opsiKas(h.kas_id || kasAktif()[0]?.id)}</select></label>
@@ -1173,7 +1233,7 @@ function viewModal() {
           <dt>Nominal</dt><dd class="mono">${rp(t.nominal)}</dd>
           <dt>Sisa</dt><dd class="mono"><strong>${rp(r.sisa)}</strong></dd></dl></div>
         <div class="grid-form">
-          <label class="field"><span>Nominal diterima (Rp)${W}</span><input type="number" name="nominal" min="1" max="${r.sisa}" step="100000" value="${r.sisa}"></label>
+          <label class="field"><span>Nominal diterima (Rp)${W}</span><input type="text" inputmode="numeric" class="uang" name="nominal" value="${fmtUang(r.sisa)}"></label>
           <label class="field"><span>Tanggal terima${W}</span><input type="date" name="tanggal" value="${hariIni()}"></label>
         </div>
         <label class="field"><span>Masuk ke kas${W}</span><select name="kas_id">${opsiKas(kasDefault)}</select></label>
@@ -1187,7 +1247,7 @@ function viewModal() {
         <label class="field"><span>Nama kas${W}</span><input name="nama" value="${esc(k.nama)}"></label>
         <div class="grid-form">
           <label class="field"><span>Jenis</span><select name="jenis">${Object.entries(JENIS_KAS).map(([j, l]) => `<option value="${j}" ${j === k.jenis ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-          <label class="field"><span>Saldo awal (Rp)</span><input type="number" name="saldo_awal" step="100000" value="${k.saldo_awal}"></label>
+          <label class="field"><span>Saldo awal (Rp)</span><input type="text" inputmode="numeric" class="uang" name="saldo_awal" value="${fmtUang(k.saldo_awal)}"></label>
         </div>
         <label class="row" style="gap:8px;font-size:14px"><input type="checkbox" name="aktif" ${k.aktif ? "checked" : ""} style="width:auto"> Aktif (muncul di pilihan kas)</label>
         <p class="note">Saldo sekarang ${rp(k.saldo)}. Mengubah saldo awal langsung mengubah saldo akhir.</p>
@@ -1201,22 +1261,29 @@ function viewModal() {
   }
   if (md.jenis === "riwayat-kas") {
     const k = cariKas(md.id);
-    const mutasi = [
-      ...data.penerimaan.filter((p) => p.kas_id === k.id).map((p) => ({
-        tgl: p.tanggal, ket: p.jenis === "cicilan" ? `Cicilan ${cariMhs(p.mahasiswa_id)?.nama || ""}` : p.keterangan, n: p.nominal })),
-      ...data.hpp.filter((h) => h.kas_mhs_id === k.id && h.tanggal_bayar_mhs).map((h) => ({
-        tgl: h.tanggal_bayar_mhs, ket: `Mahasiswa bayar ${h.nama} — ${cariMhs(h.mahasiswa_id)?.nama || ""}`, n: h.bayar_mhs })),
-      ...data.hpp.filter((h) => h.kas_id === k.id && h.tanggal_bayar).map((h) => ({
-        tgl: h.tanggal_bayar, ket: `HPP ${h.nama} — ${cariMhs(h.mahasiswa_id)?.nama || ""}`, n: -h.realisasi })),
-      ...data.pengeluaran.filter((e) => e.kas_id === k.id).map((e) => ({ tgl: e.tanggal, ket: e.keterangan, n: -e.nominal }))
-    ].sort((a, b) => a.tgl.localeCompare(b.tgl));
-    let saldo = Number(k.saldo_awal);
-    const baris = mutasi.map((x) => { saldo += x.n; return `<tr><td>${labelTgl(x.tgl)}</td><td>${esc(x.ket)}</td>
-      <td class="num pos">${x.n > 0 ? angka(x.n) : ""}</td><td class="num neg">${x.n < 0 ? angka(-x.n) : ""}</td><td class="num ${angkaKelas(saldo)}">${angka(saldo)}</td></tr>`; }).join("");
-    return kerangkaModal(`Riwayat ${k.nama}`, `<div class="modal-body"><div class="table-scroll"><table>
-      <thead><tr><th>Tanggal</th><th>Keterangan</th><th class="num">Masuk</th><th class="num">Keluar</th><th class="num">Saldo</th></tr></thead>
-      <tbody><tr><td></td><td>Saldo awal</td><td></td><td></td><td class="num">${angka(k.saldo_awal)}</td></tr>${baris}</tbody></table></div></div>
+    const x = ringkasKasPeriode(k, state.fKas);
+    let saldo = x.awal;
+    const baris = x.dalam.map((m) => { saldo += m.n; return `<tr><td>${labelTgl(m.tgl)}</td><td>${esc(m.ket)}</td>
+      <td class="num pos">${m.n > 0 ? angka(m.n) : ""}</td><td class="num neg">${m.n < 0 ? angka(-m.n) : ""}</td><td class="num ${angkaKelas(saldo)}">${angka(saldo)}</td></tr>`; }).join("");
+    return kerangkaModal(`Riwayat ${k.nama}`, `<div class="modal-body">
+      ${filterTanggalKas()}
+      <div class="table-scroll"><table>
+        <thead><tr><th>Tanggal</th><th>Keterangan</th><th class="num">Masuk (debet)</th><th class="num">Keluar (kredit)</th><th class="num">Saldo</th></tr></thead>
+        <tbody><tr><td></td><td><em>Saldo awal periode</em></td><td></td><td></td><td class="num">${angka(x.awal)}</td></tr>
+          ${baris || `<tr><td colspan="5" class="empty">Tidak ada transaksi di periode ini.</td></tr>`}</tbody>
+        <tfoot><tr><td colspan="2">Total periode ini</td><td class="num">${angka(x.masuk)}</td><td class="num">${angka(x.keluar)}</td><td class="num ${angkaKelas(x.akhir)}">${angka(x.akhir)}</td></tr></tfoot>
+      </table></div>
+      <p class="note">Total masuk ${rp(x.masuk)} · total keluar ${rp(x.keluar)} · saldo akhir ${rp(x.akhir)}.</p></div>
       <div class="modal-foot"><button class="btn" type="button" data-aksi="tutup-modal">Tutup</button></div>`, true);
+  }
+  if (md.jenis === "tambah-kas") {
+    return kerangkaModal("Tambah kas", `<form data-form="tambah-kas" novalidate><div class="modal-body">
+      <label class="field"><span>Nama kas${W}</span><input name="nama" placeholder="contoh: Kas 3 atau Bank BCA"></label>
+      <div class="grid-form">
+        <label class="field"><span>Jenis</span><select name="jenis">${Object.entries(JENIS_KAS).map(([j, l]) => `<option value="${j}">${l}</option>`).join("")}</select></label>
+        <label class="field"><span>Saldo awal (Rp)</span><input type="text" inputmode="numeric" class="uang" name="saldo_awal" value="0"></label>
+      </div>
+    </div>${kakiModal("Tambah kas")}</form>`);
   }
   if (md.jenis === "tambah-pengeluaran") {
     const tab = md.tab || "operasional";
@@ -1229,7 +1296,7 @@ function viewModal() {
         <label class="field"><span>Keterangan${W}</span><input name="keterangan" placeholder="contoh: Fotokopi dokumen"></label>
         <div class="grid-form">
           <label class="field"><span>Tanggal${W}</span><input type="date" name="tanggal" value="${hariIni()}"></label>
-          <label class="field"><span>Nominal (Rp)${W}</span><input type="number" name="nominal" min="1" step="10000" placeholder="0"></label>
+          <label class="field"><span>Nominal (Rp)${W}</span><input type="text" inputmode="numeric" class="uang" name="nominal" placeholder="0"></label>
         </div>
         <label class="field"><span>Dari kas${W}</span><select name="kas_id">${opsiKas(kasAktif()[0]?.id)}</select></label>
         ${bukti}
@@ -1239,7 +1306,7 @@ function viewModal() {
     const pilihanMhs = data.mahasiswa.filter((m) => !["Selesai", "Berhenti"].includes(m.tahap) || m.id === state.pgMhs);
     const komponen = mSel ? hppMhs(mSel.id).filter((h) => !h.tanggal_bayar) : [];
     return kerangkaModal("Tambah pengeluaran", `<form data-form="keluar-mhs" novalidate><div class="modal-body">${pilihTab}
-      <p class="note">Biaya yang HCTS bayarkan untuk seorang mahasiswa (tiket pesawat, visa, sertifikasi, dll.). Tersimpan juga di Tabel HPP mahasiswa tersebut.</p>
+      <p class="note">Biaya yang HCTS bayarkan untuk seorang mahasiswa (tiket pesawat, visa, sertifikasi, dll.). Tersimpan juga di tab Expense mahasiswa tersebut.</p>
       <label class="field"><span>Mahasiswa${W}</span><select name="mahasiswa_id" data-ubah="pilih-mhs-keluar">
         <option value="">- pilih mahasiswa -</option>
         ${pilihanMhs.map((m) => `<option value="${m.id}" ${m.id === state.pgMhs ? "selected" : ""}>${esc(m.nama)} (${esc(m.no_register)})</option>`).join("")}</select></label>
@@ -1248,7 +1315,7 @@ function viewModal() {
           ${mSel ? komponen.map((h) => `<option value="${h.id}">${esc(h.nama)} (simulasi ${angka(h.simulasi)})</option>`).join("") + `<option value="baru">Lainnya (kategori baru)…</option>`
             : `<option>Pilih mahasiswa dulu</option>`}</select></label>
         <label class="field"><span>Nama kategori baru</span><input name="nama_baru" placeholder="isi kalau memilih Lainnya" ${mSel ? "" : "disabled"}></label>
-        <label class="field"><span>Nominal (Rp)${W}</span><input type="number" name="realisasi" min="0" step="100000" placeholder="0"></label>
+        <label class="field"><span>Nominal (Rp)${W}</span><input type="text" inputmode="numeric" class="uang" name="realisasi" placeholder="0"></label>
         <label class="field"><span>Tanggal bayar${W}</span><input type="date" name="tanggal_bayar" value="${hariIni()}"></label>
       </div>
       <label class="field"><span>Dari kas${W}</span><select name="kas_id">${opsiKas(kasAktif()[0]?.id)}</select></label>
@@ -1256,26 +1323,12 @@ function viewModal() {
       ${mSel && !komponen.length ? `<p class="note">Semua kategori biaya ${esc(mSel.nama)} sudah dibayar. Pilih "Lainnya" untuk biaya baru.</p>` : ""}
     </div>${kakiModal("Simpan")}</form>`);
   }
-  if (md.jenis === "ops-tetap") {
-    return kerangkaModal("Biaya operasional tetap", `<form data-form="ops-tetap" novalidate><div class="modal-body">
-      <p class="note">Angka tetap per bulan (diurus Pak Agus). Berlaku mulai bulan yang dipilih sampai ada angka baru, jadi laporan bulan sebelumnya tidak ikut berubah. Tidak mengurangi saldo kas, tetapi masuk laba rugi.</p>
-      <div class="table-scroll"><table>
-        <thead><tr><th>Berlaku mulai</th><th class="num">Per bulan</th><th></th></tr></thead>
-        <tbody>${data.opsTetap.map((o) => `<tr><td>${labelBulan(o.berlaku_mulai.slice(0, 7))}</td><td class="num">${angka(o.nominal)}</td>
-          <td><button class="btn-del" type="button" data-aksi="hapus-ops-tetap" data-periode="${o.berlaku_mulai}" aria-label="Hapus">&times;</button></td></tr>`).join("")
-          || `<tr><td colspan="3" class="empty">Belum ada angka tetap.</td></tr>`}</tbody></table></div>
-      <div class="grid-form">
-        <label class="field"><span>Angka baru berlaku mulai${W}</span>${pilihBulan("mulai", bulanIni(), "Berlaku mulai")}</label>
-        <label class="field"><span>Nominal per bulan (Rp)${W}</span><input type="number" name="nominal" min="0" step="100000" value="5000000"></label>
-      </div>
-    </div>${kakiModal("Simpan angka baru")}</form>`);
-  }
   if (md.jenis === "penerimaan-lain") {
     return kerangkaModal("Tambah penerimaan kas", `<form data-form="penerimaan-lain" novalidate><div class="modal-body">
       <label class="field"><span>Keterangan${W}</span><input name="keterangan" placeholder="contoh: Setoran awal"></label>
       <div class="grid-form">
         <label class="field"><span>Tanggal${W}</span><input type="date" name="tanggal" value="${hariIni()}"></label>
-        <label class="field"><span>Nominal (Rp)${W}</span><input type="number" name="nominal" min="1" step="100000" placeholder="0"></label>
+        <label class="field"><span>Nominal (Rp)${W}</span><input type="text" inputmode="numeric" class="uang" name="nominal" placeholder="0"></label>
       </div>
       <label class="field"><span>Masuk ke kas${W}</span><select name="kas_id">${opsiKas(kasAktif()[0]?.id)}</select></label>
       <label class="field"><span>Bukti (opsional)</span><input type="file" name="bukti" accept="image/jpeg,image/png,image/webp,application/pdf"></label>
@@ -1298,7 +1351,7 @@ function viewModal() {
     return kerangkaModal(`Atur piutang — ${m.nama}`, `<form data-form="cicilan" data-id="${m.id}" novalidate><div class="modal-body">
       ${kunci ? `<div class="flash err">Terkunci karena sudah ada pembayaran. Hapus pembayarannya dulu kalau perlu mengubah.</div>` : ""}
       <div class="grid-form">
-        <label class="field"><span>Cicilan per bulan (Rp)${W}</span><input type="number" name="cicilan_nominal" min="1" step="100000" value="${m.cicilan_nominal}" ${kunci ? "disabled" : ""}></label>
+        <label class="field"><span>Cicilan per bulan (Rp)${W}</span><input type="text" inputmode="numeric" class="uang" name="cicilan_nominal" value="${fmtUang(m.cicilan_nominal)}" ${kunci ? "disabled" : ""}></label>
         <label class="field"><span>Berapa kali cicil${W}</span><input type="number" name="cicilan_bulan" min="1" max="60" step="1" value="${m.cicilan_bulan}" ${kunci ? "disabled" : ""}></label>
       </div>
       <label class="field"><span>Mulai kerja (tanggal berapa pun di bulan itu)</span><input type="date" name="mulai_kerja" value="${m.mulai_kerja || ""}" ${kunci ? "disabled" : ""}></label>
@@ -1332,7 +1385,13 @@ function render() {
   else html = viewLayout() + (state.modal ? viewModal() : "");
   app.innerHTML = html;
   state.sorot = null;
-  if (state.modal) { const el = app.querySelector(".modal input:not([type=hidden]):not([type=file]), .modal select, .modal .btn.primary"); if (el) el.focus(); }
+  if (state.fokus) {
+    const el = app.querySelector(`[data-filter="${state.fokus}"]`);
+    if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+    state.fokus = null;
+  } else if (state.modal && !state.modal.tetapFokus) {
+    const el = app.querySelector(".modal input:not([type=hidden]):not([type=file]), .modal select, .modal .btn.primary"); if (el) el.focus();
+  }
 }
 
 function toast(jenis, teks, aksi) {
@@ -1404,19 +1463,12 @@ const AKSI = {
   "tab-detail": (el) => { state.tabDetail = el.dataset.tab; render(); },
   "tab-terima": (el) => { state.tabTerima = el.dataset.tab; render(); },
   "tab-modal": (el) => { state.modal.tab = el.dataset.tab; state.tabKeluar = el.dataset.tab; render(); },
-  "geser-terima": (el) => { const n = Number(el.dataset.geser); state.periodeTerima = n ? tambahBulan(state.periodeTerima, n) : bulanIni(); render(); },
-  "geser-ops": (el) => { const n = Number(el.dataset.geser); state.periodeOps = n ? tambahBulan(state.periodeOps, n) : bulanIni(); render(); },
+  "reset-filter": (el) => { state[el.dataset.obj] = FILTER_AWAL[el.dataset.obj](); render(); },
   "preset-lr": async (el) => {
     const s = bulanIni(), p = el.dataset.preset;
     state.lr = { sampai: s, dari: p === "bulan" ? s : p === "tahun" ? s.slice(0, 4) + "-01" : tambahBulan(s, -(Number(p) - 1)) };
     await muatLabaRugi(); render();
   },
-  "tambah-baris-hpp": (el) => {
-    const tbody = el.closest("form").querySelector("[data-baris]");
-    tbody.insertAdjacentHTML("beforeend", barisTemplat());
-    tbody.lastElementChild.querySelector("input").focus();
-  },
-  "hapus-baris-hpp": (el) => { el.closest("tr").remove(); toast("ok", "Baris dihapus. Klik Simpan untuk menyimpan perubahan."); },
   "muat-ulang": async () => { await muatUlang(); toast("ok", "Data diperbarui dari database."); },
   "keluar": async () => { await sb.auth.signOut(); data = null; state.modal = null; state.detail = null; render(); toast("ok", "Kamu sudah keluar."); },
   "lihat-bukti": async (el) => {
@@ -1431,7 +1483,7 @@ const AKSI = {
   },
   "hapus-mahasiswa": async (el) => {
     const m = cariMhs(Number(el.dataset.id));
-    if (!confirm(`Hapus ${m.nama} beserta tabel HPP dan jadwal cicilannya?`)) return;
+    if (!confirm(`Hapus ${m.nama} beserta expense dan jadwal cicilannya?`)) return;
     await hapusBaris("mahasiswa", "id", m.id);
     state.detail = null;
     await selesai(`${m.nama} dihapus.`);
@@ -1457,13 +1509,6 @@ const AKSI = {
       if (error) throw error;
     });
   },
-  "hapus-ops-tetap": async (el) => {
-    const lama = await hapusBaris("operasional_tetap", "berlaku_mulai", el.dataset.periode);
-    await selesai(`Operasional tetap mulai ${labelBulan(lama.berlaku_mulai.slice(0, 7))} dihapus.`, async () => {
-      const { error } = await sb.from("operasional_tetap").insert(lama);
-      if (error) throw error;
-    });
-  },
   "hapus-kas": async (el) => {
     const k = cariKas(Number(el.dataset.id));
     await hapusBaris("kas", "id", k.id);
@@ -1479,18 +1524,18 @@ const AKSI = {
 };
 // Aksi yang menunggu database: tombolnya diberi status "Memproses…"
 const AKSI_ASYNC = new Set(["preset-lr", "muat-ulang", "keluar", "lihat-bukti", "hapus-mahasiswa", "hapus-hpp", "hapus-penerimaan",
-                            "hapus-pengeluaran", "hapus-ops-tetap", "hapus-kas", "tutup-periode"]);
+                            "hapus-pengeluaran", "hapus-kas", "tutup-periode"]);
 
 /* =========================================================
    BAGIAN 9 — FORM
    Setiap fungsi: cek isian → kirim ke Supabase → tampilkan hasil.
    ========================================================= */
 const KOLOM_DATA_DIRI = ["nama", "nik", "no_kk", "tempat_lahir", "tanggal_lahir", "jenis_kelamin", "agama", "hp", "email",
-  "alamat", "kel_desa", "kecamatan", "kota", "perguruan_tinggi", "asal_sekolah", "no_ijazah", "nama_wali", "hp_wali", "tanggal_daftar", "skema_kode", "tahap", "catatan"];
+  "negara", "provinsi", "kota", "kecamatan", "kel_desa", "alamat", "perguruan_tinggi", "asal_sekolah", "no_ijazah", "nama_wali", "hp_wali", "tanggal_daftar", "skema_kode", "tahap", "catatan"];
 
 const FORM = {
   "masuk": async (f) => {
-    const d = Object.fromEntries(new FormData(f));
+    const d = bacaForm(f);
     if (!d.email.trim()) return gagal(f, "Isi email.", "email");
     if (!d.password) return gagal(f, "Isi password.", "password");
     const { error } = await sb.auth.signInWithPassword({ email: d.email.trim(), password: d.password });
@@ -1501,7 +1546,7 @@ const FORM = {
   },
 
   "tambah-mahasiswa": async (f) => {
-    const d = Object.fromEntries(new FormData(f));
+    const d = bacaForm(f);
     if (!d.nama.trim()) return gagal(f, "Isi nama lengkap.", "nama");
     if (d.tanggal_daftar && d.tanggal_daftar > hariIni()) return gagal(f, "Tanggal daftar tidak boleh di masa depan.", "tanggal_daftar");
     const { data: baru, error } = await sb.from("mahasiswa")
@@ -1514,7 +1559,7 @@ const FORM = {
 
   "data-diri": async (f) => {
     const m = cariMhs(Number(f.dataset.id));
-    const d = Object.fromEntries(new FormData(f));
+    const d = bacaForm(f);
     const ubah = {};
     for (const k of KOLOM_DATA_DIRI) if (k in d) ubah[k] = d[k].trim();
     if (!ubah.nama) return gagal(f, "Nama tidak boleh kosong.", "nama");
@@ -1524,15 +1569,15 @@ const FORM = {
     if (!ubah.tanggal_daftar) return gagal(f, "Isi tanggal daftar.", "tanggal_daftar");
     ubah.tanggal_lahir = ubah.tanggal_lahir || null;
     const gantiSkema = ubah.skema_kode && ubah.skema_kode !== m.skema_kode;
-    if (gantiSkema && !confirm(`Ganti skema ke ${namaSkema(ubah.skema_kode)}? Tabel HPP dan cicilan akan diisi ulang dari templat.`)) return;
+    if (gantiSkema && !confirm(`Ganti skema ke ${namaSkema(ubah.skema_kode)}? Expense dan cicilan akan diisi ulang.`)) return;
     const { error } = await sb.from("mahasiswa").update(ubah).eq("id", m.id);
     if (error) return gagal(f, pesanError(error));
-    await selesai(gantiSkema ? `Data ${ubah.nama} tersimpan. Tabel HPP & cicilan diisi ulang sesuai skema ${namaSkema(ubah.skema_kode)}.` : `Data ${ubah.nama} tersimpan.`);
+    await selesai(gantiSkema ? `Data ${ubah.nama} tersimpan. Expense & cicilan diisi ulang sesuai skema ${namaSkema(ubah.skema_kode)}.` : `Data ${ubah.nama} tersimpan.`);
   },
 
   "cicilan": async (f) => {
     const m = cariMhs(Number(f.dataset.id));
-    const d = Object.fromEntries(new FormData(f));
+    const d = bacaForm(f);
     const nominal = Number(d.cicilan_nominal), bulan = Number(d.cicilan_bulan);
     if (!(nominal > 0)) return gagal(f, "Cicilan per bulan harus lebih dari 0.", "cicilan_nominal");
     if (!(Number.isInteger(bulan) && bulan >= 1 && bulan <= 60)) return gagal(f, "Berapa kali cicil harus bilangan bulat 1–60.", "cicilan_bulan");
@@ -1544,7 +1589,7 @@ const FORM = {
 
   "tambah-hpp": async (f) => {
     const m = cariMhs(Number(f.dataset.id));
-    const d = Object.fromEntries(new FormData(f));
+    const d = bacaForm(f);
     const simulasi = Number(d.simulasi);
     if (!d.nama.trim()) return gagal(f, "Isi nama komponen.", "nama");
     if (!(simulasi >= 0) || d.simulasi === "") return gagal(f, "Simulasi tidak boleh kosong atau minus.", "simulasi");
@@ -1553,12 +1598,12 @@ const FORM = {
       .insert({ mahasiswa_id: m.id, nama: d.nama.trim(), simulasi, waktu: d.waktu, urutan }).select("id").single();
     if (error) return gagal(f, pesanError(error));
     state.sorot = baru.id;
-    await selesai(`Komponen "${d.nama.trim()}" ditambahkan ke tabel HPP ${m.nama}.`);
+    await selesai(`Komponen "${d.nama.trim()}" ditambahkan ke expense ${m.nama}.`);
   },
 
   "ubah-hpp": async (f) => {
     const h = data.hpp.find((x) => x.id === Number(f.dataset.id));
-    const d = Object.fromEntries(new FormData(f));
+    const d = bacaForm(f);
     const realisasi = Number(d.realisasi);
     if (d.realisasi === "" || !(realisasi >= 0)) return gagal(f, "Isi realisasi (boleh 0, tidak boleh minus).", "realisasi");
     if (d.tanggal_bayar && d.tanggal_bayar > hariIni()) return gagal(f, "Tanggal bayar tidak boleh di masa depan.", "tanggal_bayar");
@@ -1584,37 +1629,10 @@ const FORM = {
     await selesai(pesan);
   },
 
-  "bayar-mhs": async (f) => {
-    const h = data.hpp.find((x) => x.id === Number(f.dataset.id));
-    const d = Object.fromEntries(new FormData(f));
-    const nominal = Number(d.bayar_mhs);
-    if (d.tanggal_bayar_mhs) {
-      if (!(nominal > 0)) return gagal(f, "Nominal harus lebih dari 0.", "bayar_mhs");
-      if (d.tanggal_bayar_mhs > hariIni()) return gagal(f, "Tanggal terima tidak boleh di masa depan.", "tanggal_bayar_mhs");
-      if (!d.kas_mhs_id) return gagal(f, "Pilih kas tujuan.", "kas_mhs_id");
-    }
-    const file = f.querySelector('[name="bukti"]').files[0];
-    const errFile = cekFile(file);
-    if (errFile) return gagal(f, errFile, "bukti");
-
-    const lokasiBaru = file ? await unggahBukti(file, "hpp-mhs") : null;
-    const ubah = d.tanggal_bayar_mhs
-      ? { bayar_mhs: nominal, tanggal_bayar_mhs: d.tanggal_bayar_mhs, kas_mhs_id: Number(d.kas_mhs_id), ...(lokasiBaru ? { bukti_mhs: lokasiBaru } : {}) }
-      : { bayar_mhs: null, tanggal_bayar_mhs: null, kas_mhs_id: null, ...(lokasiBaru ? { bukti_mhs: lokasiBaru } : {}) };
-    const { error } = await sb.from("hpp_mahasiswa").update(ubah).eq("id", h.id);
-    if (error) { await hapusFile(lokasiBaru); return gagal(f, pesanError(error)); }
-    if (lokasiBaru && h.bukti_mhs) await hapusFile(h.bukti_mhs); // bukti lama sudah tidak dipakai
-    state.sorot = h.id;
-    const m = cariMhs(h.mahasiswa_id);
-    await selesai(d.tanggal_bayar_mhs
-      ? `${m.nama} membayar ${h.nama} ${rp(nominal)}, masuk ke ${namaKas(Number(d.kas_mhs_id))}.`
-      : `Pembayaran mahasiswa untuk ${h.nama} dibatalkan.`);
-  },
-
   "catat-cicilan": async (f) => {
     const t = data.tagihan.find((x) => x.id === Number(f.dataset.id));
     const r = ringkasTagihan(t, bayarTagihan(t.id), hariIni());
-    const d = Object.fromEntries(new FormData(f));
+    const d = bacaForm(f);
     const nominal = Number(d.nominal);
     if (!(nominal > 0)) return gagal(f, "Nominal harus lebih dari 0.", "nominal");
     if (nominal > r.sisa) return gagal(f, `Pembayaran lebih tidak diperbolehkan. Maksimal ${rp(r.sisa)}.`, "nominal");
@@ -1636,7 +1654,7 @@ const FORM = {
   },
 
   "penerimaan-lain": async (f) => {
-    const d = Object.fromEntries(new FormData(f));
+    const d = bacaForm(f);
     const nominal = Number(d.nominal);
     if (!d.tanggal) return gagal(f, "Isi tanggal.", "tanggal");
     if (d.tanggal > hariIni()) return gagal(f, "Tanggal tidak boleh di masa depan.", "tanggal");
@@ -1652,12 +1670,12 @@ const FORM = {
       .insert({ jenis: "lain", tanggal: d.tanggal, kas_id: Number(d.kas_id), nominal, keterangan: d.keterangan.trim(), bukti: lokasi })
       .select("id").single();
     if (error) { await hapusFile(lokasi); return gagal(f, pesanError(error)); }
-    state.sorot = baru.id; state.periodeTerima = d.tanggal.slice(0, 7);
+    state.sorot = baru.id; pastikanTerlihat(state.fTerima, d.tanggal.slice(0, 7));
     await selesai(`Penerimaan "${d.keterangan.trim()}" ${rp(nominal)} masuk ke ${namaKas(Number(d.kas_id))}.`);
   },
 
   "tambah-kas": async (f) => {
-    const d = Object.fromEntries(new FormData(f));
+    const d = bacaForm(f);
     if (!d.nama.trim()) return gagal(f, "Isi nama kas.", "nama");
     const { data: baru, error } = await sb.from("kas")
       .insert({ nama: d.nama.trim(), jenis: d.jenis, saldo_awal: Number(d.saldo_awal) || 0 }).select("id").single();
@@ -1668,7 +1686,7 @@ const FORM = {
 
   "ubah-kas": async (f) => {
     const k = cariKas(Number(f.dataset.id));
-    const d = Object.fromEntries(new FormData(f));
+    const d = bacaForm(f);
     if (!d.nama.trim()) return gagal(f, "Isi nama kas.", "nama");
     const { error } = await sb.from("kas")
       .update({ nama: d.nama.trim(), jenis: d.jenis, saldo_awal: Number(d.saldo_awal) || 0, aktif: d.aktif === "on" }).eq("id", k.id);
@@ -1676,18 +1694,8 @@ const FORM = {
     await selesai(`${d.nama.trim()} tersimpan.`);
   },
 
-  "ops-tetap": async (f) => {
-    const d = Object.fromEntries(new FormData(f));
-    const ym = bacaBulan(d, "mulai"), nominal = Number(d.nominal);
-    if (!ym) return gagal(f, "Tahun harus antara 2000 dan 2100.", "mulai_tahun");
-    if (d.nominal === "" || !(nominal >= 0)) return gagal(f, "Nominal tidak boleh kosong atau minus.", "nominal");
-    const { error } = await sb.from("operasional_tetap").insert({ berlaku_mulai: ym + "-01", nominal });
-    if (error) return gagal(f, pesanError(error));
-    await selesai(`Operasional tetap ${rp(nominal)}/bulan berlaku mulai ${labelBulan(ym)}.`);
-  },
-
   "pengeluaran": async (f) => {
-    const d = Object.fromEntries(new FormData(f));
+    const d = bacaForm(f);
     const nominal = Number(d.nominal);
     if (!d.tanggal) return gagal(f, "Isi tanggal.", "tanggal");
     if (d.tanggal > hariIni()) return gagal(f, "Tanggal tidak boleh di masa depan.", "tanggal");
@@ -1702,12 +1710,12 @@ const FORM = {
     const { data: baru, error } = await sb.from("pengeluaran")
       .insert({ tanggal: d.tanggal, keterangan: d.keterangan.trim(), kas_id: Number(d.kas_id), nominal, bukti: lokasi }).select("id").single();
     if (error) { await hapusFile(lokasi); return gagal(f, pesanError(error)); }
-    state.sorot = baru.id; state.periodeOps = d.tanggal.slice(0, 7);
+    state.sorot = baru.id; pastikanTerlihat(state.fKeluar, d.tanggal.slice(0, 7));
     await selesai(`Pengeluaran "${d.keterangan.trim()}" ${rp(nominal)} dicatat dari ${namaKas(Number(d.kas_id))}.`);
   },
 
   "keluar-mhs": async (f) => {
-    const d = Object.fromEntries(new FormData(f));
+    const d = bacaForm(f);
     const m = cariMhs(Number(d.mahasiswa_id));
     if (!m) return gagal(f, "Pilih mahasiswa.", "mahasiswa_id");
     if (!d.hpp_id) return gagal(f, "Pilih kategori/komponen.", "hpp_id");
@@ -1736,12 +1744,12 @@ const FORM = {
     }
     if (hasil.error) { await hapusFile(lokasi); return gagal(f, pesanError(hasil.error)); }
     if (lokasi && lama && lama.bukti) await hapusFile(lama.bukti); // bukti lama sudah tidak dipakai
-    state.sorot = hasil.data.id; state.periodeOps = d.tanggal_bayar.slice(0, 7);
+    state.sorot = hasil.data.id; pastikanTerlihat(state.fKeluar, d.tanggal_bayar.slice(0, 7));
     await selesai(`${nama} untuk ${m.nama} sebesar ${rp(realisasi)} dicatat dari ${namaKas(Number(d.kas_id))}.`);
   },
 
   "rentang-lr": async (f) => {
-    const d = Object.fromEntries(new FormData(f));
+    const d = bacaForm(f);
     const dari = bacaBulan(d, "dari"), sampai = bacaBulan(d, "sampai");
     if (!dari) return gagal(f, "Tahun 'dari' harus antara 2000 dan 2100.", "dari_tahun");
     if (!sampai) return gagal(f, "Tahun 'sampai' harus antara 2000 dan 2100.", "sampai_tahun");
@@ -1751,27 +1759,6 @@ const FORM = {
     await muatLabaRugi(); render();
   },
 
-  "templat": async (f) => {
-    const kode = f.dataset.skema;
-    const d = new FormData(f);
-    const nama = d.getAll("nama"), anggaran = d.getAll("anggaran"), waktu = d.getAll("waktu");
-    const komponen = nama.map((n, i) => ({ nama: n.trim(), anggaran: Number(anggaran[i]) || 0, waktu: waktu[i] }));
-    if (!komponen.length) return gagal(f, "Minimal harus ada satu komponen biaya.");
-    if (komponen.some((k) => !k.nama)) return gagal(f, "Setiap komponen harus punya keterangan.");
-    if (komponen.some((k) => k.anggaran < 0)) return gagal(f, "Anggaran tidak boleh minus.");
-    const cn = Number(d.get("cicilanNominal")), cb = Number(d.get("cicilanBulan"));
-    if (!(cn > 0)) return gagal(f, "Cicilan per bulan harus lebih dari 0.", "cicilanNominal");
-    if (!(Number.isInteger(cb) && cb >= 1 && cb <= 60)) return gagal(f, "Berapa kali cicil harus bilangan bulat 1–60.", "cicilanBulan");
-    const lama = data.skema[kode];
-    const simpan = (n, b, kp) => sb.rpc("simpan_skema", { p_kode: kode, p_cicilan_nominal: n, p_cicilan_bulan: b, p_komponen: kp });
-    const { error } = await simpan(cn, cb, komponen);
-    if (error) return gagal(f, pesanError(error));
-    await selesai(`Templat ${lama.nama} tersimpan (total ${rp(komponen.reduce((a, k) => a + k.anggaran, 0))}). Berlaku untuk mahasiswa baru.`, async () => {
-      const { error: e2 } = await simpan(lama.cicilan_nominal, lama.cicilan_bulan,
-        lama.komponen.map((k) => ({ nama: k.nama, anggaran: k.anggaran, waktu: k.waktu })));
-      if (e2) throw e2;
-    });
-  }
 };
 
 /* =========================================================
@@ -1835,18 +1822,45 @@ app.addEventListener("keydown", (e) => {
   kirimForm(f, f.querySelector('button[type="submit"].primary') || f.querySelector('button[type="submit"]'));
 });
 app.addEventListener("submit", (e) => { e.preventDefault(); kirimForm(e.target, e.submitter); });
+// Filter: kotak cari bereaksi saat diketik, isian lain saat diganti
+function ubahFilter(el) {
+  const [obj, kunci] = el.dataset.filter.split(".");
+  state[obj][kunci] = el.value;
+  state.fokus = el.type === "search" ? el.dataset.filter : null;
+  if (state.modal) state.modal.tetapFokus = true;
+  render();
+}
+function ubahFilterBulan(wadah) {
+  const [obj, kunci] = wadah.dataset.fbulan.split(".");
+  const tahun = Math.floor(Number(wadah.querySelector("input").value));
+  if (!(tahun >= 2000 && tahun <= 2100)) return toast("err", "Tahun harus antara 2000 dan 2100.");
+  const f = state[obj];
+  f[kunci] = `${tahun}-${wadah.querySelector("select").value}`;
+  if (f.dari > f.sampai) { if (kunci === "dari") f.sampai = f.dari; else f.dari = f.sampai; } // rentang tidak boleh terbalik
+  render();
+}
 app.addEventListener("change", (e) => {
+  const fb = e.target.closest("[data-fbulan]");
+  if (fb) return ubahFilterBulan(fb);
+  if (e.target.dataset && e.target.dataset.filter && e.target.type !== "search") return ubahFilter(e.target);
   const el = e.target.closest("[data-ubah]");
   if (el && UBAH[el.dataset.ubah]) UBAH[el.dataset.ubah](el);
 });
-app.addEventListener("input", (e) => { if (e.target.removeAttribute) e.target.removeAttribute("aria-invalid"); });
+app.addEventListener("input", (e) => {
+  const el = e.target;
+  if (el.removeAttribute) el.removeAttribute("aria-invalid");
+  if (el.dataset && el.dataset.filter && el.type === "search") return ubahFilter(el);
+  if (el.classList && el.classList.contains("uang")) {          // tulis titik ribuan otomatis
+    const digit = el.value.replace(/\D/g, "");
+    el.value = digit ? Number(digit).toLocaleString("id-ID") : "";
+  }
+});
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.modal) { state.modal = null; render(); } });
 
 /* =========================================================
    MULAI
    ========================================================= */
-state.periodeTerima = bulanIni();
-state.periodeOps = bulanIni();
+for (const k in FILTER_AWAL) state[k] = FILTER_AWAL[k]();
 state.lr = { dari: bulanIni().slice(0, 4) + "-01", sampai: bulanIni() };
 render();
 if (KONFIG_OK) {
