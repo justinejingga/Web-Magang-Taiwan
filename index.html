@@ -645,7 +645,7 @@ function viewRingkasan() {
 /* ---------- Dropdown wilayah Indonesia ----------
    Data dari folder wilayah/ (ikut di-upload bersama index.html):
      wilayah/index.json        = provinsi + kabupaten/kota
-     wilayah/kota/<kode>.json  = kecamatan + kelurahan untuk satu kabupaten/kota
+     wilayah/provinsi/<kode>.json = kecamatan + kelurahan per kabupaten/kota di satu provinsi
    Yang disimpan ke database tetap NAMA wilayahnya (teks biasa). */
 const URUTAN_WILAYAH = ["provinsi", "kota", "kecamatan", "kel_desa"];
 const LABEL_KOSONG = { provinsi: "- pilih provinsi -", kota: "- pilih kabupaten/kota -", kecamatan: "- pilih kecamatan -", kel_desa: "- pilih kelurahan/desa -" };
@@ -683,7 +683,7 @@ async function isiWilayahDari(form, dari) {
     else if (n === "kota") { const p = idx.find((x) => x.k === kodeTerpilih(sel("provinsi"))); daftar = p ? p.kota.map((k) => ({ n: k.n, k: k.k })) : []; }
     else {
       const kodeKota = kodeTerpilih(sel("kota"));
-      const isi = kodeKota ? await ambilWilayah(`kota/${kodeKota}.json`) : [];
+      const isi = kodeKota ? (await ambilWilayah(`provinsi/${kodeKota.split(".")[0]}.json`))[kodeKota] || [] : [];
       if (n === "kecamatan") daftar = isi.map((k) => ({ n: k.n }));
       else { const kec = isi.find((k) => samaNama(k.n, sel("kecamatan").value)); daftar = kec ? kec.kel.map((x) => ({ n: x })) : []; }
     }
