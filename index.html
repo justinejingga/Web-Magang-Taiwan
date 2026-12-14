@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Portal Magang Taiwan</title>
+<title>HCTS Sistem Magang</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -210,7 +210,7 @@
 <script src="config.js"></script>
 <script>
 /* =========================================================
-   PORTAL MAGANG TAIWAN v2 — hanya untuk admin & product owner
+   HCTS SISTEM MAGANG — hanya untuk admin & product owner
 
    Susunan file:
      BAGIAN 1  Koneksi & data (Supabase)
@@ -307,6 +307,7 @@ function pesanError(e) {
   if (/Bucket not found/i.test(m)) return "Tempat penyimpanan bukti belum ada. Jalankan 02_skema_v2.sql di Supabase.";
   if (/Could not find the function|does not exist/i.test(m)) return "Database belum versi terbaru. Jalankan 01_reset.sql lalu 02_skema_v2.sql di Supabase.";
   if (/nik_check/.test(m)) return "NIK harus 16 digit angka (atau kosongkan dulu).";
+  if (/kode_pos_check/.test(m)) return "Kode pos harus 5 digit angka.";
   if (/no_kk_check/.test(m)) return "No. KK harus 16 digit angka (atau kosongkan dulu).";
   if (/mahasiswa_nama_check/.test(m)) return "Nama mahasiswa wajib diisi.";
   if (/bayar_mhs_lengkap/.test(m)) return "Kalau tanggal terima dari mahasiswa diisi, nominal dan kas wajib diisi.";
@@ -537,7 +538,7 @@ const viewMemuat = () => `<div class="auth"><p class="empty">Menghubungkan ke da
 
 function viewLogin() {
   return `<div class="auth"><section class="panel" style="width:100%;max-width:420px">
-    <h1 style="font-size:22px">Portal Magang Taiwan</h1>
+    <h1 style="font-size:22px">HCTS Sistem Magang</h1>
     <p class="lead" style="margin-bottom:16px">Khusus admin HCTS dan product owner.</p>
     <form data-form="masuk" class="stack" novalidate>
       <label class="field"><span>Email${W}</span><input type="email" name="email" id="login-email" autocomplete="username"></label>
@@ -570,7 +571,7 @@ function viewLayout() {
   return `
   <div class="shell">
     <aside class="side">
-      <div class="brand"><span class="logo">PM</span><span>Portal Magang Taiwan<small>Terhubung ke Supabase</small></span></div>
+      <div class="brand"><span class="logo">HC</span><span>HCTS Sistem Magang<small>Terhubung ke Supabase</small></span></div>
       <div class="who"><span class="avatar">${esc((u.nama || u.email).trim().charAt(0).toUpperCase())}</span>
         <span><strong>${esc(u.nama || u.email)}</strong>${ROLE_LABEL[u.role]}</span></div>
       <nav class="menu" aria-label="Menu">
@@ -615,8 +616,9 @@ function tabelTagihanTerbuka(list) {
 /* ---------- Ringkasan ---------- */
 function viewRingkasan() {
   const aktif = data.mahasiswa.filter((m) => !["Selesai", "Berhenti"].includes(m.tahap));
-  let piutang = 0;
-  for (const m of data.mahasiswa) if (m.mulai_kerja) piutang += ringkasMhs(m).sisaPiutang;
+  const piutang = totalPiutangBelumTerbayar();
+  const berangkat = data.mahasiswa.filter((m) => m.tanggal_berangkat && m.tanggal_berangkat >= hariIni())
+    .sort((a, b) => a.tanggal_berangkat.localeCompare(b.tanggal_berangkat));
   const saldo = data.kas.reduce((a, k) => a + Number(k.saldo || 0), 0);
   const terbuka = daftarTagihanTerbuka();
   const telat = terbuka.filter((x) => x.r.status !== "Jatuh tempo");
@@ -624,21 +626,101 @@ function viewRingkasan() {
   return `
     <div class="tiles">
       ${tile("Mahasiswa aktif", angka(aktif.length), `${angka(data.mahasiswa.length)} total terdaftar`)}
-      ${isOwner() ? tile("Sisa piutang cicilan", rp(piutang), "mahasiswa yang sudah mulai kerja") : ""}
+      ${tile("Piutang belum terbayar", rp(piutang), "semua mahasiswa")}
       ${isOwner() ? tile("Saldo semua kas", rp(saldo), `${data.kas.length} kas`, angkaKelas(saldo)) : ""}
       ${tile("Cicilan terlambat", angka(telat.length), rp(telat.reduce((a, x) => a + x.r.sisa, 0)), telat.length ? "neg" : "")}
       ${lrBulan ? tile(`Laba bersih ${labelBulan(bulanIni())}`, rp(lrBulan.laba_bersih), "basis kas", angkaKelas(lrBulan.laba_bersih)) : ""}
     </div>
+    <section class="panel"><h2>Jadwal keberangkatan</h2>
+      ${berangkat.length ? `<div class="table-scroll"><table>
+        <thead><tr><th>Tanggal berangkat</th><th>Mahasiswa</th><th>Perguruan tinggi</th><th>Tahap</th></tr></thead>
+        <tbody>${berangkat.map((m) => `<tr><td>${labelTgl(m.tanggal_berangkat)}</td>
+          <td><button class="btn-link" type="button" data-aksi="buka-mhs" data-id="${m.id}">${esc(m.nama)}</button><span class="formula">${esc(m.no_register)}</span></td>
+          <td>${esc(m.perguruan_tinggi || "-")}</td><td>${pill(m.tahap)}</td></tr>`).join("")}</tbody></table></div>`
+        : `<p class="empty">Belum ada mahasiswa dengan tanggal berangkat yang akan datang. Isi di Data mahasiswa → Data diri → Tanggal berangkat.</p>`}
+    </section>
     <section class="panel"><h2>Cicilan jatuh tempo & belum lunas</h2>${tabelTagihanTerbuka(terbuka)}</section>`;
 }
 
+/* ---------- Dropdown wilayah Indonesia ----------
+   Data dari folder wilayah/ (ikut di-upload bersama index.html):
+     wilayah/index.json        = provinsi + kabupaten/kota
+     wilayah/kota/<kode>.json  = kecamatan + kelurahan untuk satu kabupaten/kota
+   Yang disimpan ke database tetap NAMA wilayahnya (teks biasa). */
+const URUTAN_WILAYAH = ["provinsi", "kota", "kecamatan", "kel_desa"];
+const LABEL_KOSONG = { provinsi: "- pilih provinsi -", kota: "- pilih kabupaten/kota -", kecamatan: "- pilih kecamatan -", kel_desa: "- pilih kelurahan/desa -" };
+const cacheWilayah = {};
+async function ambilWilayah(berkas) {
+  if (!cacheWilayah[berkas]) {
+    cacheWilayah[berkas] = fetch("wilayah/" + berkas).then((r) => { if (!r.ok) throw new Error("tidak ditemukan"); return r.json(); });
+    cacheWilayah[berkas].catch(() => delete cacheWilayah[berkas]);
+  }
+  return cacheWilayah[berkas];
+}
+const pilihWilayah = (label, nama, nilai) => `<label class="field"><span>${label}</span><select name="${nama}" data-wilayah="${nama}">
+  <option value="${esc(nilai || "")}">${nilai ? esc(nilai) : LABEL_KOSONG[nama]}</option></select></label>`;
+const samaNama = (a, b) => (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
+// Isi satu dropdown: daftar = [{ n: nama, k: kode? }]. Nilai lama yang tidak ada di daftar tetap dipertahankan.
+function isiPilihan(sel, daftar, nilai) {
+  const cocok = daftar.find((x) => samaNama(x.n, nilai));
+  const tambahan = nilai && !cocok ? `<option value="${esc(nilai)}" selected>${esc(nilai)}</option>` : "";
+  sel.innerHTML = `<option value="">${LABEL_KOSONG[sel.name]}</option>${tambahan}` + daftar.map((x) =>
+    `<option value="${esc(x.n)}" ${x.k ? `data-k="${x.k}"` : ""} ${cocok === x ? "selected" : ""}>${esc(x.n)}</option>`).join("");
+  sel.disabled = !daftar.length && !nilai;
+}
+// Isi dropdown mulai dari tingkat `dari` ke bawah, mengikuti pilihan di atasnya
+async function isiWilayahDari(form, dari) {
+  const sel = (n) => form.querySelector(`[data-wilayah="${n}"]`);
+  const kodeTerpilih = (s) => s && s.selectedOptions[0] ? s.selectedOptions[0].dataset.k : null;
+  const mulai = URUTAN_WILAYAH.indexOf(dari);
+  const idx = await ambilWilayah("index.json");
+  for (let i = mulai; i < URUTAN_WILAYAH.length; i++) {
+    const n = URUTAN_WILAYAH[i], s = sel(n);
+    if (!s || !s.isConnected) return;
+    const nilai = s.value;
+    let daftar = [];
+    if (n === "provinsi") daftar = idx.map((p) => ({ n: p.n, k: p.k }));
+    else if (n === "kota") { const p = idx.find((x) => x.k === kodeTerpilih(sel("provinsi"))); daftar = p ? p.kota.map((k) => ({ n: k.n, k: k.k })) : []; }
+    else {
+      const kodeKota = kodeTerpilih(sel("kota"));
+      const isi = kodeKota ? await ambilWilayah(`kota/${kodeKota}.json`) : [];
+      if (n === "kecamatan") daftar = isi.map((k) => ({ n: k.n }));
+      else { const kec = isi.find((k) => samaNama(k.n, sel("kecamatan").value)); daftar = kec ? kec.kel.map((x) => ({ n: x })) : []; }
+    }
+    isiPilihan(s, daftar, nilai);
+  }
+}
+// Dipanggil setelah halaman digambar ulang
+function siapkanWilayah() {
+  const form = app.querySelector("[data-wilayah]")?.form;
+  if (!form) return;
+  isiWilayahDari(form, "provinsi").catch(() => {
+    // Data wilayah tidak bisa dimuat (mis. file dibuka langsung tanpa Live Server): ganti jadi kotak isian biasa
+    form.querySelectorAll("[data-wilayah]").forEach((s) => {
+      s.outerHTML = `<input name="${s.name}" value="${esc(s.value)}" placeholder="ketik manual">`;
+    });
+    toast("err", "Data wilayah tidak bisa dimuat. Pastikan folder 'wilayah' ikut di-upload bersama index.html.");
+  });
+}
+// Saat satu tingkat diganti, tingkat di bawahnya dikosongkan lalu diisi ulang
+function gantiWilayah(s) {
+  const i = URUTAN_WILAYAH.indexOf(s.dataset.wilayah);
+  for (const n of URUTAN_WILAYAH.slice(i + 1)) {
+    const bawah = s.form.querySelector(`[data-wilayah="${n}"]`);
+    if (bawah) bawah.innerHTML = `<option value="">${LABEL_KOSONG[n]}</option>`;
+  }
+  if (i + 1 < URUTAN_WILAYAH.length) isiWilayahDari(s.form, URUTAN_WILAYAH[i + 1]).catch(() => {});
+}
+
 /* ---------- Data mahasiswa: daftar ---------- */
+// Sisa piutang semua mahasiswa = total piutang (cicilan × berapa kali) − cicilan yang sudah dibayar
+const totalPiutangBelumTerbayar = () => data.mahasiswa.reduce((a, m) => a + ringkasMhs(m).sisaPiutang, 0);
 function filterMahasiswa() {
   const f = state.fMhs;
   return data.mahasiswa.filter((m) => {
     if (!cocokCari(`${m.no_register} ${m.nama}`, f.cari)) return false;
     if (f.tahap && m.tahap !== f.tahap) return false;
-    const tgl = f.basis === "kerja" ? m.mulai_kerja : m.tanggal_daftar;
+    const tgl = f.basis === "kerja" ? m.mulai_kerja : f.basis === "berangkat" ? m.tanggal_berangkat : m.tanggal_daftar;
     if ((f.dari || f.sampai) && !tgl) return false;
     if (f.dari && tgl < f.dari) return false;
     if (f.sampai && tgl > f.sampai) return false;
@@ -653,6 +735,8 @@ function viewMahasiswa() {
   }
   const f = state.fMhs;
   const list = filterMahasiswa();
+  const totalInvoice = list.reduce((a, m) => a + ringkasMhs(m).invoice, 0);
+  const totalSisa = list.reduce((a, m) => a + ringkasMhs(m).sisaPiutang, 0);
   const baris = list.map((m) => {
     const r = ringkasMhs(m);
     return `<tr class="${state.sorot === m.id ? "sorot" : ""}">
@@ -660,6 +744,7 @@ function viewMahasiswa() {
       <td><button class="btn-link" type="button" data-aksi="buka-mhs" data-id="${m.id}">${esc(m.nama)}</button></td>
       <td>${esc(m.perguruan_tinggi || "-")}</td><td>${pill(m.tahap, m.tahap === "Berhenti" ? "bad" : m.tahap === "Selesai" ? "good" : "")}</td>
       <td>${labelTgl(m.tanggal_daftar)}</td>
+      <td>${m.tanggal_berangkat ? labelTgl(m.tanggal_berangkat) : pill("Belum diisi", "muted")}</td>
       <td>${m.mulai_kerja ? labelBulan(m.mulai_kerja.slice(0, 7)) : pill("Belum diisi", "muted")}</td>
       <td class="num">${angka(r.invoice)}</td><td class="num">${angka(r.sisaPiutang)}</td>
     </tr>`;
@@ -674,15 +759,17 @@ function viewMahasiswa() {
           ${TAHAP.map((t) => `<option ${t === f.tahap ? "selected" : ""}>${t}</option>`).join("")}</select></label>
         <label class="field"><span>Tanggal</span><select data-filter="fMhs.basis">
           <option value="daftar" ${f.basis === "daftar" ? "selected" : ""}>Tanggal daftar</option>
+          <option value="berangkat" ${f.basis === "berangkat" ? "selected" : ""}>Tanggal berangkat</option>
           <option value="kerja" ${f.basis === "kerja" ? "selected" : ""}>Mulai kerja</option></select></label>
         <label class="field"><span>Dari</span><input type="date" data-filter="fMhs.dari" value="${f.dari}"></label>
         <label class="field"><span>Sampai</span><input type="date" data-filter="fMhs.sampai" value="${f.sampai}"></label>
         <button class="btn sm" type="button" data-aksi="reset-filter" data-obj="fMhs">Reset</button>
       </div>
-      <p class="hint" style="margin:10px 0 0">Menampilkan ${list.length} dari ${data.mahasiswa.length} mahasiswa.</p>
+      <p class="hint" style="margin:10px 0 0">Menampilkan ${list.length} dari ${data.mahasiswa.length} mahasiswa · piutang belum terbayar <strong>${rp(totalSisa)}</strong>.</p>
       ${list.length ? `<div class="table-scroll" style="margin-top:8px"><table>
-        <thead><tr><th>No. register</th><th>Nama</th><th>Perguruan tinggi</th><th>Tahap</th><th>Tanggal daftar</th><th>Mulai kerja</th><th class="num">Total piutang</th><th class="num">Sisa piutang</th></tr></thead>
-        <tbody>${baris}</tbody></table></div>`
+        <thead><tr><th>No. register</th><th>Nama</th><th>Perguruan tinggi</th><th>Tahap</th><th>Tanggal daftar</th><th>Berangkat</th><th>Mulai kerja</th><th class="num">Total piutang</th><th class="num">Sisa piutang</th></tr></thead>
+        <tbody>${baris}</tbody>
+        <tfoot><tr><td colspan="7">Total (${list.length} mahasiswa)</td><td class="num">${angka(totalInvoice)}</td><td class="num">${angka(totalSisa)}</td></tr></tfoot></table></div>`
         : `<p class="empty">${data.mahasiswa.length ? "Tidak ada mahasiswa yang cocok dengan filter." : 'Belum ada mahasiswa. Klik "+ Tambah mahasiswa".'}</p>`}
     </section>`;
 }
@@ -696,8 +783,9 @@ function viewDetailMahasiswa(m) {
   return `
     <div><button class="btn sm" type="button" data-aksi="kembali-daftar">‹ Kembali ke daftar</button></div>
     <div class="row"><h1>${esc(m.nama)}</h1><span class="mono">${esc(m.no_register)}</span>
-      ${pill(namaSkema(m.skema_kode), "muted")} ${pill(m.tahap)}</div>
+      ${pill(m.tahap)}</div>
     <div class="tiles">
+      ${tile("Tanggal berangkat", m.tanggal_berangkat ? labelTgl(m.tanggal_berangkat) : "Belum diisi", m.tanggal_berangkat ? "" : "isi di tab Data diri")}
       ${tile("Mulai kerja", m.mulai_kerja ? labelBulan(m.mulai_kerja.slice(0, 7)) : "Belum diisi", m.mulai_kerja ? "cicilan ke-1 sebulan setelahnya" : "isi di tab Piutang & cicilan")}
       ${tile("Total piutang", rp(r.invoice), `${rp(m.cicilan_nominal)} × ${m.cicilan_bulan} kali`)}
       ${tile("Sudah dibayar", rp(r.terbayar), `sisa ${rp(r.sisaPiutang)}`)}
@@ -714,7 +802,6 @@ const isian = (label, nama, nilai, attr = "") =>
   `<label class="field"><span>${label}</span><input name="${nama}" value="${esc(nilai)}" ${attr}></label>`;
 
 function tabDataDiri(m) {
-  const adaHppDibayar = hppMhs(m.id).some((h) => h.tanggal_bayar);
   return `<form data-form="data-diri" data-id="${m.id}" class="stack" novalidate>
     <section class="panel"><h2>Identitas</h2><div class="grid-form">
       ${isian(`Nama lengkap${W}`, "nama", m.nama, 'id="dd-nama" autocomplete="off"')}
@@ -732,10 +819,11 @@ function tabDataDiri(m) {
     </div><datalist id="daftar-pt">${PERGURUAN_TINGGI.map((p) => `<option value="${p}">`).join("")}</datalist><datalist id="daftar-agama">${AGAMA.map((a) => `<option value="${a}">`).join("")}</datalist></section>
     <section class="panel"><h2>Alamat</h2><div class="grid-form">
       ${isian("Negara", "negara", m.negara ?? "Indonesia")}
-      ${isian("Provinsi", "provinsi", m.provinsi ?? "")}
-      ${isian("Kabupaten/Kota", "kota", m.kota)}
-      ${isian("Kecamatan", "kecamatan", m.kecamatan)}
-      ${isian("Kelurahan/Desa", "kel_desa", m.kel_desa)}
+      ${pilihWilayah("Provinsi", "provinsi", m.provinsi)}
+      ${pilihWilayah("Kabupaten/Kota", "kota", m.kota)}
+      ${pilihWilayah("Kecamatan", "kecamatan", m.kecamatan)}
+      ${pilihWilayah("Kelurahan/Desa", "kel_desa", m.kel_desa)}
+      ${isian("Kode pos", "kode_pos", m.kode_pos || "", 'inputmode="numeric" maxlength="5" placeholder="5 digit"')}
       ${isian("Jalan, RT/RW", "alamat", m.alamat)}
     </div></section>
     <div class="cols-2">
@@ -751,13 +839,12 @@ function tabDataDiri(m) {
     </div>
     <section class="panel"><h2>Program</h2><div class="grid-form">
       ${isian("Tanggal daftar", "tanggal_daftar", m.tanggal_daftar, 'type="date"')}
-      <label class="field"><span>Skema</span><select name="skema_kode" ${adaHppDibayar ? "disabled" : ""}>
-        ${Object.values(data.skema).map((s) => `<option value="${s.kode}" ${s.kode === m.skema_kode ? "selected" : ""}>${esc(s.nama)}</option>`).join("")}</select></label>
+      ${isian("Tanggal berangkat", "tanggal_berangkat", m.tanggal_berangkat || "", 'type="date"')}
       <label class="field"><span>Tahap</span><select name="tahap">
         ${TAHAP.map((t) => `<option ${t === m.tahap ? "selected" : ""}>${t}</option>`).join("")}</select></label>
       ${isian("Catatan", "catatan", m.catatan)}
     </div>
-    <p class="hint" style="margin:10px 0 0">${adaHppDibayar ? "Skema terkunci karena sudah ada expense yang dibayar." : "Mengganti skema akan mengisi ulang daftar expense (simulasi) dan cicilan sesuai skema baru."}</p></section>
+    </section>
     <div class="row">
       <button class="btn primary" type="submit">Simpan data diri</button>
       <span class="spacer"></span>
@@ -818,7 +905,7 @@ function tabCicilan(m, r) {
       </div>
       <p class="hint" style="margin:10px 0 0">${sudahBayar
         ? "Terkunci karena sudah ada pembayaran cicilan. Hapus pembayarannya dulu kalau perlu mengubah."
-        : `Invoice = cicilan × berapa kali cicil. Skema ${esc(namaSkema(m.skema_kode))} defaultnya ${rp(data.skema[m.skema_kode]?.cicilan_nominal || 0)} × ${data.skema[m.skema_kode]?.cicilan_bulan || 0}. Cicilan ke-1 jatuh tempo sebulan setelah bulan mulai kerja.`}</p>
+        : `Total piutang = cicilan × berapa kali cicil (standar HCTS ${rp(data.skema[m.skema_kode]?.cicilan_nominal || 0)} × ${data.skema[m.skema_kode]?.cicilan_bulan || 10}). Cicilan ke-1 jatuh tempo sebulan setelah bulan mulai kerja.`}</p>
       <p class="form-error" data-error></p>
     </form>
   </section>
@@ -942,6 +1029,7 @@ function viewPenerimaan() {
       ${tile("Sudah bayar", angka(sudah.length), "cicilan lunas", "pos")}
       ${tile("Belum bayar", angka(belum.length), "cicilan belum lunas", belum.length ? "neg" : "")}
       ${tile("Uang cicilan", rp(totalBayar), `dari ${rp(totalTagihan)}`)}
+      ${tile("Piutang belum terbayar", rp(totalPiutangBelumTerbayar()), "semua mahasiswa, semua periode")}
     </div>
     <section class="panel">
       ${tampil.length ? `<div class="table-scroll"><table>
@@ -1167,7 +1255,7 @@ const kakiModal = (teksSimpan) => `<div class="modal-foot">
   <p class="form-error" data-error style="flex:1;margin:0"></p>
   <button class="btn" type="button" data-aksi="tutup-modal">Batal</button>
   <button class="btn primary" type="submit">${teksSimpan}</button></div>`;
-const inputBukti = (adaLama) => `<label class="field"><span>Bukti ${adaLama ? "baru (opsional, menggantikan yang lama)" : "(opsional)"}</span>
+const inputBukti = (adaLama) => `<label class="field"><span>${adaLama ? "Bukti baru (menggantikan yang lama)" : "Bukti"}</span>
   <input type="file" name="bukti" accept="image/jpeg,image/png,image/webp,application/pdf"></label>
   <p class="note" style="margin-top:-6px">Foto atau PDF, maksimal 5 MB.</p>`;
 
@@ -1177,15 +1265,14 @@ function viewModal() {
     return kerangkaModal("Tambah mahasiswa", `<form data-form="tambah-mahasiswa" novalidate>
       <div class="modal-body">
         <label class="field"><span>Nama lengkap${W}</span><input name="nama" autocomplete="off"></label>
-        <label class="field"><span>Skema${W}</span><select name="skema_kode">
-          ${Object.values(data.skema).map((s) => `<option value="${s.kode}">${esc(s.nama)} (cicilan ${rp(s.cicilan_nominal)} × ${s.cicilan_bulan})</option>`).join("")}</select></label>
+        <input type="hidden" name="skema_kode" value="hcts">
         <div class="grid-form">
           <label class="field"><span>Tanggal daftar</span><input type="date" name="tanggal_daftar" value="${hariIni()}"></label>
           <label class="field"><span>No. HP</span><input type="tel" name="hp"></label>
         </div>
         <label class="field"><span>Input dari perguruan tinggi</span><input name="perguruan_tinggi" list="daftar-pt-baru" placeholder="pilih atau ketik">
           <datalist id="daftar-pt-baru">${PERGURUAN_TINGGI.map((p) => `<option value="${p}">`).join("")}</datalist></label>
-        <p class="note">No. register, daftar expense (simulasi), dan cicilan 10 kali dibuat otomatis. Data diri lainnya diisi di halaman berikutnya.</p>
+        <p class="note">No. register, daftar expense (simulasi), dan cicilan ${data.skema.hcts ? `${rp(data.skema.hcts.cicilan_nominal)} × ${data.skema.hcts.cicilan_bulan} kali` : "10 kali"} dibuat otomatis. Data diri lainnya diisi di halaman berikutnya.</p>
       </div>${kakiModal("Simpan & lengkapi data")}</form>`);
   }
   if (md.jenis === "tambah-hpp") {
@@ -1289,7 +1376,7 @@ function viewModal() {
     const tab = md.tab || "operasional";
     const tombolTab = (k, l) => `<button type="button" data-aksi="tab-modal" data-tab="${k}" aria-pressed="${tab === k}">${l}</button>`;
     const pilihTab = `<div class="tabs" role="group" aria-label="Kategori pengeluaran" style="margin:0 0 4px">${tombolTab("operasional", "Operasional")}${tombolTab("mahasiswa", "Mahasiswa")}</div>`;
-    const bukti = `<label class="field"><span>Bukti (opsional)</span><input type="file" name="bukti" accept="image/jpeg,image/png,image/webp,application/pdf"></label>`;
+    const bukti = `<label class="field"><span>Bukti</span><input type="file" name="bukti" accept="image/jpeg,image/png,image/webp,application/pdf"></label>`;
     if (tab === "operasional") {
       return kerangkaModal("Tambah pengeluaran", `<form data-form="pengeluaran" novalidate><div class="modal-body">${pilihTab}
         <p class="note">Pengeluaran yang <strong>tidak</strong> termasuk biaya mahasiswa (ATK, transport, dll.).</p>
@@ -1331,7 +1418,7 @@ function viewModal() {
         <label class="field"><span>Nominal (Rp)${W}</span><input type="text" inputmode="numeric" class="uang" name="nominal" placeholder="0"></label>
       </div>
       <label class="field"><span>Masuk ke kas${W}</span><select name="kas_id">${opsiKas(kasAktif()[0]?.id)}</select></label>
-      <label class="field"><span>Bukti (opsional)</span><input type="file" name="bukti" accept="image/jpeg,image/png,image/webp,application/pdf"></label>
+      <label class="field"><span>Bukti</span><input type="file" name="bukti" accept="image/jpeg,image/png,image/webp,application/pdf"></label>
     </div>${kakiModal("Simpan")}</form>`);
   }
   if (md.jenis === "catat-piutang") {
@@ -1355,7 +1442,7 @@ function viewModal() {
         <label class="field"><span>Berapa kali cicil${W}</span><input type="number" name="cicilan_bulan" min="1" max="60" step="1" value="${m.cicilan_bulan}" ${kunci ? "disabled" : ""}></label>
       </div>
       <label class="field"><span>Mulai kerja (tanggal berapa pun di bulan itu)</span><input type="date" name="mulai_kerja" value="${m.mulai_kerja || ""}" ${kunci ? "disabled" : ""}></label>
-      <p class="note">Total piutang = cicilan × berapa kali. Default skema ${esc(s0 ? s0.nama : "")}: ${rp(s0?.cicilan_nominal || 0)} × ${s0?.cicilan_bulan || 0}.
+      <p class="note">Total piutang = cicilan × berapa kali. Standar HCTS: ${rp(s0?.cicilan_nominal || 0)} × ${s0?.cicilan_bulan || 10}.
         Jadwal cicilan dibuat setelah bulan mulai kerja diisi; cicilan ke-1 jatuh tempo sebulan setelahnya.</p>
     </div>${kunci ? `<div class="modal-foot"><button class="btn" type="button" data-aksi="tutup-modal">Tutup</button></div>` : kakiModal("Simpan")}</form>`);
   }
@@ -1385,6 +1472,7 @@ function render() {
   else html = viewLayout() + (state.modal ? viewModal() : "");
   app.innerHTML = html;
   state.sorot = null;
+  siapkanWilayah();
   if (state.fokus) {
     const el = app.querySelector(`[data-filter="${state.fokus}"]`);
     if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
@@ -1531,7 +1619,7 @@ const AKSI_ASYNC = new Set(["preset-lr", "muat-ulang", "keluar", "lihat-bukti", 
    Setiap fungsi: cek isian → kirim ke Supabase → tampilkan hasil.
    ========================================================= */
 const KOLOM_DATA_DIRI = ["nama", "nik", "no_kk", "tempat_lahir", "tanggal_lahir", "jenis_kelamin", "agama", "hp", "email",
-  "negara", "provinsi", "kota", "kecamatan", "kel_desa", "alamat", "perguruan_tinggi", "asal_sekolah", "no_ijazah", "nama_wali", "hp_wali", "tanggal_daftar", "skema_kode", "tahap", "catatan"];
+  "negara", "provinsi", "kota", "kecamatan", "kel_desa", "kode_pos", "alamat", "tanggal_berangkat", "perguruan_tinggi", "asal_sekolah", "no_ijazah", "nama_wali", "hp_wali", "tanggal_daftar", "skema_kode", "tahap", "catatan"];
 
 const FORM = {
   "masuk": async (f) => {
@@ -1567,7 +1655,9 @@ const FORM = {
     if (ubah.no_kk && !/^\d{16}$/.test(ubah.no_kk)) return gagal(f, `No. KK harus 16 digit angka (sekarang ${ubah.no_kk.length} karakter).`, "no_kk");
     if (ubah.tanggal_lahir && ubah.tanggal_lahir > hariIni()) return gagal(f, "Tanggal lahir tidak boleh di masa depan.", "tanggal_lahir");
     if (!ubah.tanggal_daftar) return gagal(f, "Isi tanggal daftar.", "tanggal_daftar");
+    if (ubah.kode_pos && !/^\d{5}$/.test(ubah.kode_pos)) return gagal(f, "Kode pos harus 5 digit angka.", "kode_pos");
     ubah.tanggal_lahir = ubah.tanggal_lahir || null;
+    ubah.tanggal_berangkat = ubah.tanggal_berangkat || null;
     const gantiSkema = ubah.skema_kode && ubah.skema_kode !== m.skema_kode;
     if (gantiSkema && !confirm(`Ganti skema ke ${namaSkema(ubah.skema_kode)}? Expense dan cicilan akan diisi ulang.`)) return;
     const { error } = await sb.from("mahasiswa").update(ubah).eq("id", m.id);
@@ -1840,6 +1930,7 @@ function ubahFilterBulan(wadah) {
   render();
 }
 app.addEventListener("change", (e) => {
+  if (e.target.dataset && e.target.dataset.wilayah) return gantiWilayah(e.target);
   const fb = e.target.closest("[data-fbulan]");
   if (fb) return ubahFilterBulan(fb);
   if (e.target.dataset && e.target.dataset.filter && e.target.type !== "search") return ubahFilter(e.target);
